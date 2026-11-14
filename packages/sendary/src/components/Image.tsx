@@ -7,3 +7,5 @@ import React from 'react';
 export function Image({ src, ...props }: React.ComponentPropsWithoutRef<'img'>) {
   return <img {...props} src={src} />;
 }
+
+export default Image;

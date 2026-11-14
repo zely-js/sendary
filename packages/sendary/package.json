@@ -1,6 +1,6 @@
 {
   "name": "sendary",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -40,6 +40,26 @@
       "types": "./dist/client.d.ts",
       "require": "./dist/client.js",
       "import": "./dist/client.mjs"
+    },
+    "./Link": {
+      "types": "./dist/Link.d.ts",
+      "require": "./dist/Link.js",
+      "import": "./dist/Link.mjs"
+    },
+    "./Head": {
+      "types": "./dist/Head.d.ts",
+      "require": "./dist/Head.js",
+      "import": "./dist/Head.mjs"
+    },
+    "./Image": {
+      "types": "./dist/Image.d.ts",
+      "require": "./dist/Image.js",
+      "import": "./dist/Image.mjs"
+    },
+    "./Island": {
+      "types": "./dist/Island.d.ts",
+      "require": "./dist/Island.js",
+      "import": "./dist/Island.mjs"
     },
     "./package.json": "./package.json",
     "./env.d.ts": "./env.d.ts",

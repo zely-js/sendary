@@ -53,7 +53,9 @@ export function Link({
 
   if (!isExternal(href) && prefetch !== false) {
     const url = new URL(href, window.location.origin);
-    sendaryRouter.prefetch(url.pathname);
+    if (!sendaryRouter?.findPage || sendaryRouter.findPage(url.pathname)) {
+      sendaryRouter?.prefetch?.(url.pathname);
+    }
   }
 
   const handleClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -87,8 +89,34 @@ export function Link({
     e.preventDefault();
     e.stopPropagation();
 
-    await sendaryRouter.goto(target.pathname);
-    router.push(target.pathname + target.search + target.hash);
+    const page = sendaryRouter?.findPage?.(target.pathname);
+
+    if (!page) {
+      try {
+        const res = await fetch(target.href);
+        if (res.status === 404) {
+          if (sendaryRouter) {
+            await sendaryRouter.goto(target.pathname);
+          }
+          router?.push(target.pathname + target.search + target.hash);
+          return;
+        }
+      } catch {
+        if (sendaryRouter) {
+          await sendaryRouter.goto(target.pathname);
+        }
+        router?.push(target.pathname + target.search + target.hash);
+        return;
+      }
+
+      window.location.href = href;
+      return;
+    }
+
+    if (sendaryRouter) {
+      await sendaryRouter.goto(target.pathname);
+    }
+    router?.push(target.pathname + target.search + target.hash);
   };
 
   return (
@@ -97,3 +125,5 @@ export function Link({
     </a>
   );
 }
+
+export default Link;

@@ -1,1 +1,10 @@
-["src/index.ts", "src/client.ts", "src/router.ts", "src/components.ts"]
+[
+  "src/index.ts",
+  "src/client.ts",
+  "src/router.ts",
+  "src/components.ts",
+  "src/Link.ts",
+  "src/Head.ts",
+  "src/Image.ts",
+  "src/Island.ts"
+]

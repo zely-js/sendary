@@ -43,3 +43,5 @@ export function Head({ children }: { children: ReactElement | ReactElement[] }) 
 
   return null;
 }
+
+export default Head;

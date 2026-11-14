@@ -140,3 +140,5 @@ export function Island({ hydrate = 'visible', children }: IslandProps) {
     />
   );
 }
+
+export default Island;
