@@ -75,6 +75,7 @@ export async function compilePageBatch(
   const results = await Promise.all([
     target !== 'server'
       ? build({
+          absWorkingDir: cwd,
           entryPoints: Object.fromEntries(
             pages.map((page) => [
               relative(outdirectory, changeExtension(page.outfiles.client, '')).replace(
@@ -102,6 +103,7 @@ export async function compilePageBatch(
       : null,
     target !== 'client'
       ? build({
+          absWorkingDir: cwd,
           entryPoints: Object.fromEntries(
             pages.map((page) => [
               relative(outdirectory, changeExtension(page.outfiles.server, '')).replace(
