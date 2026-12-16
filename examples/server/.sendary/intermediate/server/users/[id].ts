@@ -1,0 +1,1 @@
+export { getServerSideProps } from "../../../../pages/users/[id].tsx";
