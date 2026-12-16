@@ -166,12 +166,15 @@ export function Link({
     }
 
     const sendaryRouter = window._sendary_router;
-    const navigatePush = (path: string) => {
-      if (window._sendary_useRouter) {
-        const r = window._sendary_useRouter();
-        if (r?.push) return r.push(path);
+    const targetPath = target.pathname + target.search + target.hash;
+    const navigatePush = async (path: string) => {
+      if (sendaryRouter?.push) {
+        await sendaryRouter.push(path);
+        return;
       }
-      return sendaryRouter?.push?.(path);
+      if (sendaryRouter?.goto) {
+        await sendaryRouter.goto(target.pathname);
+      }
     };
 
     const page = sendaryRouter?.findPage?.(target.pathname);
@@ -180,17 +183,11 @@ export function Link({
       try {
         const res = await fetch(target.href);
         if (res.status === 404) {
-          if (sendaryRouter) {
-            await sendaryRouter.goto(target.pathname);
-          }
-          await navigatePush(target.pathname + target.search + target.hash);
+          await navigatePush(targetPath);
           return;
         }
       } catch {
-        if (sendaryRouter) {
-          await sendaryRouter.goto(target.pathname);
-        }
-        await navigatePush(target.pathname + target.search + target.hash);
+        await navigatePush(targetPath);
         return;
       }
 
@@ -198,10 +195,7 @@ export function Link({
       return;
     }
 
-    if (sendaryRouter) {
-      await sendaryRouter.goto(target.pathname);
-    }
-    await navigatePush(target.pathname + target.search + target.hash);
+    await navigatePush(targetPath);
   };
 
   return (

@@ -31,17 +31,19 @@ describe('<Link /> SSR', () => {
 });
 
 describe('<Link /> Client Navigation', () => {
-  let mockRouter: any;
   let mockSendaryRouter: any;
+  let mockUseRouter: any;
 
   beforeEach(() => {
-    mockRouter = {
-      push: vi.fn(),
-      replace: vi.fn(),
-    };
+    mockUseRouter = vi.fn(() => {
+      throw new Error(
+        'Invalid hook call. Hooks can only be called inside of the body of a function component.',
+      );
+    });
     mockSendaryRouter = {
       findPage: vi.fn(),
       goto: vi.fn().mockResolvedValue({}),
+      push: vi.fn().mockResolvedValue(undefined),
       prefetch: vi.fn().mockResolvedValue(undefined),
     };
 
@@ -54,7 +56,7 @@ describe('<Link /> Client Navigation', () => {
         search: '',
         hash: '',
       },
-      _sendary_useRouter: () => mockRouter,
+      _sendary_useRouter: mockUseRouter,
       _sendary_router: mockSendaryRouter,
     };
   });
@@ -64,7 +66,7 @@ describe('<Link /> Client Navigation', () => {
     delete (global as any).window;
   });
 
-  it('navigates via sendary router when target page exists', async () => {
+  it('navigates via sendary router without calling _sendary_useRouter hook', async () => {
     mockSendaryRouter.findPage.mockReturnValue({
       path: '/about/index.tsx',
       regexp: /^\/about$/,
@@ -87,8 +89,9 @@ describe('<Link /> Client Navigation', () => {
 
     expect(preventDefault).toHaveBeenCalled();
     expect(stopPropagation).toHaveBeenCalled();
-    expect(mockSendaryRouter.goto).toHaveBeenCalledWith('/about');
-    expect(mockRouter.push).toHaveBeenCalledWith('/about');
+    expect(mockUseRouter).not.toHaveBeenCalled();
+    expect(mockSendaryRouter.push).toHaveBeenCalledWith('/about');
+    expect(mockSendaryRouter.goto).not.toHaveBeenCalled();
   });
 
   it('navigates directly if external domain', async () => {
@@ -107,6 +110,7 @@ describe('<Link /> Client Navigation', () => {
 
     expect(preventDefault).not.toHaveBeenCalled();
     expect(global.window.location.href).toBe('https://example.com/other');
+    expect(mockSendaryRouter.push).not.toHaveBeenCalled();
     expect(mockSendaryRouter.goto).not.toHaveBeenCalled();
   });
 
@@ -137,8 +141,8 @@ describe('<Link /> Client Navigation', () => {
     expect(stopPropagation).toHaveBeenCalled();
     expect(mockFetch).toHaveBeenCalledWith('http://localhost:3000/assets/sample.pdf');
     expect(global.window.location.href).toBe('/assets/sample.pdf');
+    expect(mockSendaryRouter.push).not.toHaveBeenCalled();
     expect(mockSendaryRouter.goto).not.toHaveBeenCalled();
-    expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
   it('fetches asset when page does not exist; if 404, shows 404 page', async () => {
@@ -167,8 +171,8 @@ describe('<Link /> Client Navigation', () => {
     expect(preventDefault).toHaveBeenCalled();
     expect(stopPropagation).toHaveBeenCalled();
     expect(mockFetch).toHaveBeenCalledWith('http://localhost:3000/non-existent');
-    expect(mockSendaryRouter.goto).toHaveBeenCalledWith('/non-existent');
-    expect(mockRouter.push).toHaveBeenCalledWith('/non-existent');
+    expect(mockUseRouter).not.toHaveBeenCalled();
+    expect(mockSendaryRouter.push).toHaveBeenCalledWith('/non-existent');
   });
 
   it('fetches asset when page does not exist; if fetch fails, shows 404 page', async () => {
@@ -188,8 +192,8 @@ describe('<Link /> Client Navigation', () => {
       stopPropagation: vi.fn(),
     });
 
-    expect(mockSendaryRouter.goto).toHaveBeenCalledWith('/error-page');
-    expect(mockRouter.push).toHaveBeenCalledWith('/error-page');
+    expect(mockUseRouter).not.toHaveBeenCalled();
+    expect(mockSendaryRouter.push).toHaveBeenCalledWith('/error-page');
   });
 
   it('does not prefetch during render; prefetches on hover/focus and ignores middle-click or download (PERF-03)', async () => {
@@ -220,7 +224,7 @@ describe('<Link /> Client Navigation', () => {
       stopPropagation: vi.fn(),
     });
     expect(preventDefault).not.toHaveBeenCalled();
-    expect(mockSendaryRouter.goto).not.toHaveBeenCalled();
+    expect(mockSendaryRouter.push).not.toHaveBeenCalled();
 
     // Download links are ignored
     const downloadEl = Link({
