@@ -8,5 +8,6 @@
   "src/Head.ts",
   "src/Image.ts",
   "src/Island.ts",
-  "src/Island.browser.ts"
+  "src/Island.browser.ts",
+  "src/content.ts"
 ]

@@ -67,6 +67,11 @@
       "require": "./dist/Island.js",
       "import": "./dist/Island.mjs"
     },
+    "./content": {
+      "types": "./dist/content.d.ts",
+      "require": "./dist/content.js",
+      "import": "./dist/content.mjs"
+    },
     "./package.json": "./package.json",
     "./env.d.ts": "./env.d.ts",
     "./ssr.d.ts": "./ssr.d.ts"
