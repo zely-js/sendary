@@ -103,6 +103,13 @@ export default function Post({ props }: { props: { slug: string } }) {
     const homeHtml = readFileSync(join(outDir, 'index.html'), 'utf-8');
     expect(homeHtml).toContain('Hello Sendary E2E');
 
+    const pageMapMatch = homeHtml.match(/window\.__SENDARY_PAGEMAP__\s*=\s*(\{[^<]*\})/);
+    expect(pageMapMatch).not.toBeNull();
+    const parsedPageMap = JSON.parse(pageMapMatch![1]);
+    expect(Object.keys(parsedPageMap).length).toBeGreaterThanOrEqual(3);
+    expect(parsedPageMap['/index.tsx']).toMatch(/\.js$/);
+    expect(parsedPageMap['/about.tsx']).toMatch(/\.js$/);
+
     const aboutHtml = readFileSync(join(outDir, 'about', 'index.html'), 'utf-8');
     expect(aboutHtml).toContain('About Page');
 

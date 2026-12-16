@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { extname, join, parse, relative } from 'node:path';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
 
 import { createServer, Manifest, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 
@@ -7,6 +7,7 @@ import { initialize } from '~/core';
 import { compilePages } from '~/core/routing';
 import { CompileOptions } from '~/config/types';
 import { scanDirectory } from '~/utils/fs';
+import { normalizePath } from '~/utils/path';
 
 import { createStaticHTML } from './builder/ssr';
 import { createStaticProps } from './builder/props';
@@ -95,27 +96,38 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
   function generatePageMap(
     bundle: import('rollup').OutputBundle,
   ): Record<string, string> {
-    if (Object.keys(pageMap).length !== 0) return pageMap;
+    const clientFileToRoute = new Map<string, string>();
+    for (const [routeKey, page] of Object.entries(pages || {})) {
+      if (page?.client) {
+        clientFileToRoute.set(normalizePath(resolve(page.client)), routeKey);
+      }
+    }
 
     for (const key in bundle) {
-      if (bundle[key].type === 'asset') continue;
-      if (!bundle[key].isDynamicEntry && !bundle[key].exports.includes('__sendary_page'))
-        continue;
+      const item = bundle[key];
+      if (item.type === 'asset') continue;
+      if (!item.facadeModuleId) continue;
+      if (!item.exports.includes('__sendary_page')) continue;
 
-      let setKey = relative(
-        join('.sendary', 'client').replace(/\\/g, '/'),
-        bundle[key].facadeModuleId,
-      );
-
-      const pageName = parse(setKey).name;
-
-      if (pageName === '_layout') setKey = '[layout]';
-      if (pageName === '_error') setKey = '[error]';
-
-      pageMap[setKey] = key;
+      const normalizedFacade = normalizePath(resolve(item.facadeModuleId));
+      const matchedRoute = clientFileToRoute.get(normalizedFacade);
+      if (matchedRoute) {
+        pageMap[matchedRoute] = key;
+      }
     }
 
     return pageMap;
+  }
+
+  function injectPageMap(html: string): string {
+    const serialized = JSON.stringify(pageMap).replace(/</g, '\\u003c');
+    const scriptTag = `<script id="__PAGE_MAP__" type="text/javascript">window.__SENDARY_PAGEMAP__ = ${serialized}</script>`;
+
+    if (/<head[^>]*>/i.test(html)) {
+      return html.replace(/<head[^>]*>/i, (match) => `${match}\n${scriptTag}`);
+    }
+
+    return `${scriptTag}\n${html}`;
   }
 
   return {
@@ -126,11 +138,11 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
       config.build ??= {};
       const outDir = config.build.outDir || 'dist';
 
-      initialize(outDir, {});
       pages = await compilePages({
         ...compilerOptions,
         outdir: outDir,
       });
+      initialize(outDir, pages);
 
       config.build.rollupOptions ??= {};
       config.build.rollupOptions.input ??= {};
@@ -139,8 +151,16 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
       config.build.rollupOptions.input['index.html'] = 'index.html';
 
       vite = await createServer({
-        server: { middlewareMode: true, hmr: false },
         ...config,
+        resolve: config.resolve
+          ? {
+              ...config.resolve,
+              alias: Array.isArray(config.resolve.alias)
+                ? [...config.resolve.alias]
+                : { ...config.resolve.alias },
+            }
+          : undefined,
+        server: { middlewareMode: true, hmr: false },
       });
     },
 
@@ -153,16 +173,14 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
       initialize(viteConfig.build.outDir, pages);
 
       staticManifest = await createStaticProps(pages, viteConfig.build.outDir);
-
-      writeFileSync(
-        join(viteConfig.build.outDir, 'map.json'),
-        JSON.stringify(generatePageMap(bundle)),
-      );
+      generatePageMap(bundle);
     },
 
     async writeBundle() {
       const { outDir } = viteConfig.build;
-      const indexHTML = readFileSync(join(outDir, 'index.html')).toString();
+      const indexHTML = injectPageMap(
+        readFileSync(join(outDir, 'index.html')).toString(),
+      );
 
       pages = await compilePages(
         { ...compilerOptions, outdir: viteConfig.build.outDir },
@@ -184,7 +202,6 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
 
       await vite.close();
 
-      rmSync(join(outDir, 'map.json'), { recursive: true, force: true });
       rmSync(join(outDir, 'manifest.js'), { recursive: true, force: true });
       rmSync(join(outDir, 'client.js'), { recursive: true, force: true });
       rmSync(join(outDir, 'server'), { recursive: true, force: true });
@@ -194,20 +211,6 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
         console.log(createBuildSummary(outDir, staticManifest));
       }
       console.log();
-    },
-
-    transformIndexHtml(html) {
-      return {
-        html: html,
-        tags: [
-          {
-            tag: 'script',
-            injectTo: 'head',
-            attrs: { id: '__PAGE_MAP__', type: 'text/javascript' },
-            children: `window.__SENDARY_PAGEMAP__ = ${JSON.stringify(pageMap)}`,
-          },
-        ],
-      };
     },
   };
 }
