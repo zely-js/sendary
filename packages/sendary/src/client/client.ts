@@ -65,7 +65,12 @@ function App() {
     });
   }
 
-  const params = matchUrlToRoute(url, { params: page.params, regex: page.regexp });
+  const params = matchUrlToRoute(url, {
+    params: page.params,
+    regex: page.regexp,
+    catchAllParams: page.catchAllParams,
+    optionalCatchAllParams: page.optionalCatchAllParams,
+  });
   const pageElement = React.createElement(Page, { key: location, ...pageData, params });
 
   const layoutKeys = page.layouts?.length ? page.layouts : ['[layout]'];

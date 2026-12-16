@@ -28,7 +28,7 @@ export async function runWithConcurrency<T>(
 
 export function replaceParamsInRoute(
   route: string,
-  params: { [key: string]: string },
+  params: { [key: string]: string | string[] | undefined },
 ): string {
   // Strip file extension, route group segments (e.g. (marketing)), and trailing /index
   // BEFORE substituting param values so dots inside param values are preserved.
@@ -41,10 +41,26 @@ export function replaceParamsInRoute(
       .join('/');
   result = result.replace(/\/index$/, '') || '/';
 
-  const paramRegex = /\[([^\]]+)\]/g;
+  // Handle optional catch-all [[...param]]
+  result = result.replace(/\/?\[\[\.\.\.([^\]]+)\]\]/g, (_match, paramName) => {
+    const raw = params[paramName];
+    const joined = Array.isArray(raw) ? raw.filter(Boolean).join('/') : (raw ?? '');
+    return joined ? `/${joined.replace(/^\/+|\/+$/g, '')}` : '';
+  });
 
-  result = result.replace(paramRegex, (match, paramName) => {
-    const value = params[paramName];
+  // Handle catch-all [...param]
+  result = result.replace(/\[\.\.\.([^\]]+)\]/g, (match, paramName) => {
+    const raw = params[paramName];
+    const joined = Array.isArray(raw) ? raw.filter(Boolean).join('/') : raw;
+    return joined !== undefined && joined !== ''
+      ? joined.replace(/^\/+|\/+$/g, '')
+      : match;
+  });
+
+  // Handle single-segment [param]
+  result = result.replace(/\[([^\]]+)\]/g, (match, paramName) => {
+    const raw = params[paramName];
+    const value = Array.isArray(raw) ? raw.join('/') : raw;
     return value !== undefined && value !== '' ? value : match;
   });
 

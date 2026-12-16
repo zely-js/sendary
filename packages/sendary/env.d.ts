@@ -7,6 +7,8 @@ declare module '$sendary-manifest' {
     path: string;
     originalPath: string;
     params: string[];
+    catchAllParams?: string[];
+    optionalCatchAllParams?: string[];
     buildPath: string;
     buildServerPath: string;
     layouts?: string[];
@@ -30,6 +32,8 @@ declare module '$sendary-router' {
   interface RouteResult {
     regex: RegExp;
     params: string[];
+    catchAllParams?: string[];
+    optionalCatchAllParams?: string[];
   }
 
   interface LoaderEventMap {

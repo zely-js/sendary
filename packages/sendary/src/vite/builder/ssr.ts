@@ -97,6 +97,9 @@ function readStaticProps(
 }
 
 function getHtmlOutput(outdir: string, route: string, params: boolean) {
+  if (route === '/' || route === '') {
+    return join(outdir, 'index.html');
+  }
   return params
     ? changeExtension(join(outdir, route), '.html')
     : join(outdir, route, 'index.html');

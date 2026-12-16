@@ -82,7 +82,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
       const layouts = isSpecialRouteKey(pagePath)
         ? []
         : resolveLayoutChain(pagePath, allKeys);
-      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}, layouts: ${JSON.stringify(layouts)}}`;
+      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, catchAllParams: ${JSON.stringify(converted.catchAllParams ?? [])}, optionalCatchAllParams: ${JSON.stringify(converted.optionalCatchAllParams ?? [])}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}, layouts: ${JSON.stringify(layouts)}}`;
 
       manifest.push(code);
       _manifest_object.push({
@@ -90,6 +90,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
         originalPath: pagePath,
         regexp: converted.regex,
         params: converted.params,
+        catchAllParams: converted.catchAllParams ?? [],
+        optionalCatchAllParams: converted.optionalCatchAllParams ?? [],
         buildPath: relativePath,
         buildServerPath: rawManif[pagePath].server,
         layouts,
@@ -312,6 +314,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
               const params = matchUrlToRoute(clientURL.pathname, {
                 regex: pageManifest.regexp,
                 params: pageManifest.params,
+                catchAllParams: pageManifest.catchAllParams,
+                optionalCatchAllParams: pageManifest.optionalCatchAllParams,
               });
 
               let data = {};

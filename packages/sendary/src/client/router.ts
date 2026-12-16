@@ -245,7 +245,12 @@ export function useParams() {
     );
   }
 
-  return matchUrlToRoute(location, { params: page.params, regex: page.regexp });
+  return matchUrlToRoute(location, {
+    params: page.params,
+    regex: page.regexp,
+    catchAllParams: page.catchAllParams,
+    optionalCatchAllParams: page.optionalCatchAllParams,
+  });
 }
 
 /**

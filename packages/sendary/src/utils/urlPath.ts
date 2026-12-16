@@ -42,6 +42,8 @@ export function resolveLayoutChain(pagePath: string, allKeys: string[]): string[
 
 export function convertToRegex(path: string): RouteResult {
   const params: string[] = [];
+  const catchAllParams: string[] = [];
+  const optionalCatchAllParams: string[] = [];
 
   let processedPath = path.replace(/\.[^/.]+$/, '');
   if (processedPath.endsWith('/index')) {
@@ -52,22 +54,34 @@ export function convertToRegex(path: string): RouteResult {
     .split('/')
     .filter((part) => part !== '' && !isRouteGroupSegment(part));
 
-  const regexParts = parts.map((part) => {
+  let regexBody = '';
+
+  for (const part of parts) {
+    if (part.startsWith('[[...') && part.endsWith(']]')) {
+      const paramName = part.slice(5, -2);
+      params.push(paramName);
+      optionalCatchAllParams.push(paramName);
+      regexBody += '(?:/(.*))?';
+      continue;
+    }
     if (part.startsWith('[...') && part.endsWith(']')) {
       const paramName = part.slice(4, -1);
       params.push(paramName);
-      return '(.*)';
+      catchAllParams.push(paramName);
+      regexBody += '/(.+)';
+      continue;
     }
     if (part.startsWith('[') && part.endsWith(']')) {
       const paramName = part.slice(1, -1);
       params.push(paramName);
-      return '([^/]+)';
+      regexBody += '/([^/]+)';
+      continue;
     }
-    return escapeRegExp(part);
-  });
+    regexBody += `/${escapeRegExp(part)}`;
+  }
 
-  const regexString = `^/${regexParts.join('/')}/?$`;
+  const regexString = regexBody ? `^${regexBody}/?$` : '^/$';
   const regex = new RegExp(regexString);
 
-  return { regex, params };
+  return { regex, params, catchAllParams, optionalCatchAllParams };
 }

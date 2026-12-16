@@ -22,7 +22,24 @@ describe('sendary Vite E2E integration (QUAL-02)', () => {
   async function createFixture() {
     fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-'));
     await mkdir(join(fixtureDir, 'pages', 'post'), { recursive: true });
+    await mkdir(join(fixtureDir, 'pages', 'docs'), { recursive: true });
     await mkdir(join(fixtureDir, 'pages', '(marketing)'), { recursive: true });
+
+    await writeFile(
+      join(fixtureDir, 'pages', 'docs', '[...slug].tsx'),
+      `export function getStaticParams() {
+  return [{ slug: ['guides', 'install'] }];
+}
+
+export function getStaticProps({ params }: { params: { slug: string[] } }) {
+  return { trail: Array.isArray(params.slug) ? params.slug.join(' > ') : params.slug };
+}
+
+export default function Docs({ props }: { props: { trail: string } }) {
+  return <article>Docs: {props.trail}</article>;
+}
+`,
+    );
 
     await writeFile(
       join(fixtureDir, 'pages', '_layout.tsx'),
@@ -152,6 +169,14 @@ export default function Post({ props }: { props: { slug: string } }) {
     expect(pricingHtml).toContain('data-layout="root"');
     expect(pricingHtml).toContain('data-layout="marketing"');
     expect(pricingHtml).toContain('Pricing Plans');
+
+    // FEAT-02: catch-all route [...slug]
+    expect(existsSync(join(outDir, 'docs', 'guides', 'install.html'))).toBe(true);
+    const docsHtml = readFileSync(
+      join(outDir, 'docs', 'guides', 'install.html'),
+      'utf-8',
+    );
+    expect(docsHtml).toContain('guides &gt; install');
 
     const postHtml = readFileSync(join(outDir, 'post', 'hello-world.html'), 'utf-8');
     expect(postHtml).toContain('Post:');
