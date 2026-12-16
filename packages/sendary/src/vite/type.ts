@@ -72,9 +72,23 @@ export type InferStaticProps<T extends (...args: any[]) => any> = Exclude<
   NotFoundResult | RedirectResult
 >;
 
+export interface ServerSidePropsContext<ParamsType = Record<string, any>> {
+  request: Request;
+  params: ParamsType;
+  pathname: string;
+  query: URLSearchParams;
+  headers: Headers;
+}
+
+export type ServerSidePropsFC<T = any, ParamsType = Record<string, any>> = (
+  ctx: ServerSidePropsContext<ParamsType>,
+) => Promise<T | NotFoundResult | RedirectResult> | T | NotFoundResult | RedirectResult;
+
 export type ServerModule = {
   [PAGE_STATIC_DATA_FUNCTION]: StaticPropsFC;
   [PAGE_STATIC_PARAMS_FUNCTION]: StaticParamsFC;
+  getServerSideProps?: ServerSidePropsFC;
+  dynamic?: boolean;
 };
 
 /**

@@ -3,7 +3,11 @@ import { join, dirname } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 
-import { PAGE_STATIC_DATA_FUNCTION } from '~/compiler/constants';
+import {
+  PAGE_DYNAMIC_EXPORT,
+  PAGE_SERVER_SIDE_DATA_FUNCTION,
+  PAGE_STATIC_DATA_FUNCTION,
+} from '~/compiler/constants';
 import { compilePages } from '~/core/routing';
 import { randomString16 } from '~/utils/random';
 import { Spinner } from '~/utils/spinner';
@@ -58,6 +62,9 @@ export async function createStaticProps(
     const page = pages[pageName];
     const moduleUrl = pathToFileURL(page.server).href;
     const data = await import(moduleUrl);
+    if (data[PAGE_DYNAMIC_EXPORT] === true || data[PAGE_SERVER_SIDE_DATA_FUNCTION]) {
+      continue;
+    }
     const paramsList = await getStaticParams(
       pageName,
       data,

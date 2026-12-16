@@ -9,5 +9,6 @@
   "src/Image.ts",
   "src/Island.ts",
   "src/Island.browser.ts",
-  "src/content.ts"
+  "src/content.ts",
+  "src/server.ts"
 ]

@@ -72,6 +72,11 @@
       "require": "./dist/content.js",
       "import": "./dist/content.mjs"
     },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "require": "./dist/server.js",
+      "import": "./dist/server.mjs"
+    },
     "./package.json": "./package.json",
     "./env.d.ts": "./env.d.ts",
     "./ssr.d.ts": "./ssr.d.ts"

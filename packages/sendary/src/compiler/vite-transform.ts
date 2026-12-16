@@ -2,11 +2,18 @@ import { Plugin as EsbuildPlugin } from 'esbuild';
 import oxc from 'oxc-parser';
 import type { Alias, AliasOptions } from 'vite';
 
-import { PAGE_STATIC_DATA_FUNCTION, PAGE_STATIC_PARAMS_FUNCTION } from './constants';
+import {
+  PAGE_DYNAMIC_EXPORT,
+  PAGE_SERVER_SIDE_DATA_FUNCTION,
+  PAGE_STATIC_DATA_FUNCTION,
+  PAGE_STATIC_PARAMS_FUNCTION,
+} from './constants';
 
 const SERVER_ONLY_EXPORTS = new Set([
   PAGE_STATIC_DATA_FUNCTION,
   PAGE_STATIC_PARAMS_FUNCTION,
+  PAGE_SERVER_SIDE_DATA_FUNCTION,
+  PAGE_DYNAMIC_EXPORT,
 ]);
 
 export interface NormalizedAlias {

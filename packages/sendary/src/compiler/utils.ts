@@ -4,7 +4,12 @@ import oxc from 'oxc-parser';
 
 import { error, warn } from '~/logger';
 import { ansi } from '~/utils/ansi';
-import { PAGE_STATIC_DATA_FUNCTION, PAGE_STATIC_PARAMS_FUNCTION } from './constants';
+import {
+  PAGE_DYNAMIC_EXPORT,
+  PAGE_SERVER_SIDE_DATA_FUNCTION,
+  PAGE_STATIC_DATA_FUNCTION,
+  PAGE_STATIC_PARAMS_FUNCTION,
+} from './constants';
 import { changeExtension } from '~/utils/path';
 
 export async function getExports(code: string, filename: string = '@virtual.ts') {
@@ -43,7 +48,13 @@ export async function getExports(code: string, filename: string = '@virtual.ts')
 
 export async function generateOriginalServerFile(
   filename: string,
-  hasFunction: { data: boolean; params: boolean; default: boolean },
+  hasFunction: {
+    data: boolean;
+    params: boolean;
+    default: boolean;
+    serverSideProps?: boolean;
+    dynamic?: boolean;
+  },
   cwd: string = process.cwd(),
   pagesDir: string = 'pages',
 ) {
@@ -57,6 +68,8 @@ export async function generateOriginalServerFile(
 
   if (hasFunction.params) funcList.push(PAGE_STATIC_PARAMS_FUNCTION);
   if (hasFunction.data) funcList.push(PAGE_STATIC_DATA_FUNCTION);
+  if (hasFunction.serverSideProps) funcList.push(PAGE_SERVER_SIDE_DATA_FUNCTION);
+  if (hasFunction.dynamic) funcList.push(PAGE_DYNAMIC_EXPORT);
 
   const outServerFile = join(
     outdirectory,

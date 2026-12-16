@@ -5,7 +5,12 @@ import { build } from 'esbuild';
 
 import { CompileOptions } from '~/config/types';
 
-import { PAGE_STATIC_DATA_FUNCTION, PAGE_STATIC_PARAMS_FUNCTION } from './constants';
+import {
+  PAGE_DYNAMIC_EXPORT,
+  PAGE_SERVER_SIDE_DATA_FUNCTION,
+  PAGE_STATIC_DATA_FUNCTION,
+  PAGE_STATIC_PARAMS_FUNCTION,
+} from './constants';
 import { generateOriginalServerFile, getExports } from './utils';
 import { assetPlugin, sideEffectPlugin, vmPlugin } from './plugin';
 import { viteAliasPlugin } from './vite-transform';
@@ -45,6 +50,8 @@ async function preparePage(
       data: exports.includes(PAGE_STATIC_DATA_FUNCTION),
       params: exports.includes(PAGE_STATIC_PARAMS_FUNCTION),
       default: exports.includes('__default'),
+      serverSideProps: exports.includes(PAGE_SERVER_SIDE_DATA_FUNCTION),
+      dynamic: exports.includes(PAGE_DYNAMIC_EXPORT),
     },
     cwd,
     pagesDirOption,
