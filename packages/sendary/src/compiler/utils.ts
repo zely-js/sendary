@@ -13,12 +13,13 @@ export async function getExports(code: string, filename: string = '@virtual.ts')
     sourceType: 'module',
   });
 
-  if (result.errors && process.argv.includes('--show-parser-error')) {
-    for (const parserError of result.errors) {
-      error(
-        `[sendary/compiler:oxc-parser] ${parserError.message}\n - ${ansi.red(JSON.stringify(parserError))}`,
-      );
-    }
+  if (result.errors && result.errors.length > 0) {
+    const first = result.errors[0];
+    const details = result.errors.map((err) => `  - ${err.message}`).join('\n');
+    const message = `[sendary/compiler] Syntax error in ${filename}:\n${details}`;
+    error(ansi.red(message));
+    const syntaxError = new SyntaxError(`${first.message} (${filename})`);
+    throw syntaxError;
   }
 
   const exports: string[] = [];

@@ -91,30 +91,42 @@ if (import.meta.env.DEV) {
   }, 250);
 }
 
-router.goto(window.location.href).then(() => {
-  const mainComponent = React.createElement(
-    ErrorBoundary,
-    {
-      errorComponent: router.error._page,
-      onError(error) {
-        console.error(error);
-        if (import.meta.env.PROD) {
-          show(`An internal client error occurred. See the console for details.`, true);
-        } else {
-          show(`ERROR: ${error.message}`, true);
-        }
-      },
-    } as ErrorBoundaryProps,
-    React.createElement(RouterProvider, { router }, React.createElement(App, null)),
-  );
+router
+  .goto(window.location.href)
+  .then(() => {
+    const mainComponent = React.createElement(
+      ErrorBoundary,
+      {
+        errorComponent: router.error._page,
+        onError(error) {
+          console.error(error);
+          if (import.meta.env.PROD) {
+            show(`An internal client error occurred. See the console for details.`, true);
+          } else {
+            show(`ERROR: ${error.message}`, true);
+          }
+        },
+      } as ErrorBoundaryProps,
+      React.createElement(RouterProvider, { router }, React.createElement(App, null)),
+    );
 
-  if (import.meta.env.PROD) {
-    ReactDOM.hydrateRoot(document.getElementById('_app'), mainComponent);
-  } else {
-    const root = ReactDOM.createRoot(document.getElementById('_app'));
-    root.render(mainComponent);
+    if (import.meta.env.PROD) {
+      ReactDOM.hydrateRoot(document.getElementById('_app'), mainComponent);
+    } else {
+      const root = ReactDOM.createRoot(document.getElementById('_app'));
+      root.render(mainComponent);
 
+      clearInterval(compilingInterval);
+      hide();
+    }
+  })
+  .catch((error) => {
     clearInterval(compilingInterval);
-    hide();
-  }
-});
+    console.error(error);
+    show(
+      import.meta.env.PROD
+        ? 'An internal client error occurred. See the console for details.'
+        : `ERROR: ${error instanceof Error ? error.message : String(error)}`,
+      true,
+    );
+  });

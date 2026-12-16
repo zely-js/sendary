@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { normalizeViteAliases, stripServerExports } from '../vite-transform';
+import { getExports } from '../utils';
+import { Spinner } from '~/utils/spinner';
 
 describe('Vite-native page transform & aliases (ARCH-01)', () => {
   it('strips getStaticProps and getStaticParams while preserving page default export', async () => {
@@ -34,5 +36,36 @@ export default function Page({ props }: any) {
     expect(
       normalizeViteAliases([{ find: /^@ui\//, replacement: '/packages/ui/' }]),
     ).toEqual([{ find: /^@ui\//, replacement: '/packages/ui/' }]);
+  });
+
+  it('surfaces oxc-parser syntax errors immediately and Spinner handles non-TTY streams (DX-01)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(
+        getExports('export default function Broken( {', 'broken.tsx'),
+      ).rejects.toThrow(SyntaxError);
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    const originalIsTTY = process.stdout.isTTY;
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', {
+        value: false,
+        configurable: true,
+      });
+      const sp = new Spinner({ message: 'Working' });
+      sp.start();
+      expect(sp.processor).toBeUndefined();
+      sp.stop('Done');
+      expect(writeSpy).toHaveBeenCalledWith('Done\n');
+    } finally {
+      Object.defineProperty(process.stdout, 'isTTY', {
+        value: originalIsTTY,
+        configurable: true,
+      });
+      writeSpy.mockRestore();
+    }
   });
 });

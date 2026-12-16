@@ -28,13 +28,19 @@ class Spinner {
   }
 
   clearLine(): this {
-    readline.clearLine(stream, 0);
-    readline.cursorTo(stream, 0);
+    if (stream.isTTY) {
+      readline.clearLine(stream, 0);
+      readline.cursorTo(stream, 0);
+    }
 
     return this;
   }
 
   start(): this {
+    if (!stream.isTTY) {
+      return this;
+    }
+
     let index = 0;
 
     this.processor = setInterval(() => {
@@ -49,7 +55,10 @@ class Spinner {
   stop(message: string = ''): this {
     if (this.processor) {
       clearInterval(this.processor);
+      this.processor = undefined as any;
       this.clearLine();
+      if (message) stream.write(`${message}\n`);
+    } else if (!stream.isTTY && message) {
       stream.write(`${message}\n`);
     }
 

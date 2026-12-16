@@ -205,51 +205,66 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
         const affectedRouteKeys = depToRouteKeys.get(targetNormalized);
 
-        if (
-          !_pages ||
-          (isInsidePages && (!affectedRouteKeys || !affectedRouteKeys.size))
-        ) {
-          // New/untracked page file or cold state -> full recompile
-          _pages = await compilePages(getCompileOptions());
-          rebuildDepIndex(_pages);
-          _server_props.clear();
-        } else if (affectedRouteKeys && affectedRouteKeys.size > 0) {
-          // Incremental recompile: only affected pages!
-          const filesToRecompile: Array<{ routeKey: string; source: string }> = [];
-          for (const routeKey of affectedRouteKeys) {
-            const page = _pages[routeKey];
-            if (page?.source) {
-              filesToRecompile.push({ routeKey, source: page.source });
-            }
-          }
-
-          if (filesToRecompile.length > 0) {
-            const recompiled = await compilePageBatch(
-              filesToRecompile.map((f) => f.source),
-              getCompileOptions(),
-            );
-            for (const { routeKey, source } of filesToRecompile) {
-              if (recompiled[source]) {
-                _pages[routeKey] = { ...recompiled[source], source };
+        try {
+          if (
+            !_pages ||
+            (isInsidePages && (!affectedRouteKeys || !affectedRouteKeys.size))
+          ) {
+            // New/untracked page file or cold state -> full recompile
+            _pages = await compilePages(getCompileOptions());
+            rebuildDepIndex(_pages);
+            _server_props.clear();
+          } else if (affectedRouteKeys && affectedRouteKeys.size > 0) {
+            // Incremental recompile: only affected pages!
+            const filesToRecompile: Array<{ routeKey: string; source: string }> = [];
+            for (const routeKey of affectedRouteKeys) {
+              const page = _pages[routeKey];
+              if (page?.source) {
+                filesToRecompile.push({ routeKey, source: page.source });
               }
             }
-            rebuildDepIndex(_pages);
-            // Evict cached props for affected routes
-            const affectedSet = new Set(affectedRouteKeys);
-            for (const routeKey of affectedSet) {
-              const entry = _manifest_object.find((m) => m.path === routeKey);
-              if (entry) {
-                for (const cachedKey of Array.from(_server_props.keys())) {
-                  if (entry.regexp.test(cachedKey)) {
-                    _server_props.delete(cachedKey);
+
+            if (filesToRecompile.length > 0) {
+              const recompiled = await compilePageBatch(
+                filesToRecompile.map((f) => f.source),
+                getCompileOptions(),
+              );
+              for (const { routeKey, source } of filesToRecompile) {
+                if (recompiled[source]) {
+                  _pages[routeKey] = { ...recompiled[source], source };
+                }
+              }
+              rebuildDepIndex(_pages);
+              // Evict cached props for affected routes
+              const affectedSet = new Set(affectedRouteKeys);
+              for (const routeKey of affectedSet) {
+                const entry = _manifest_object.find((m) => m.path === routeKey);
+                if (entry) {
+                  for (const cachedKey of Array.from(_server_props.keys())) {
+                    if (entry.regexp.test(cachedKey)) {
+                      _server_props.delete(cachedKey);
+                    }
                   }
                 }
               }
             }
+          } else {
+            // Unrelated file: skip recompilation completely
+            return undefined;
           }
-        } else {
-          // Unrelated file: skip recompilation completely
-          return undefined;
+        } catch (err: any) {
+          const errMessage = err instanceof Error ? err.message : String(err);
+          logger?.error?.(`${ansi.red('[sendary]')} ${errMessage}`);
+          server.ws.send({
+            type: 'error',
+            err: {
+              message: errMessage,
+              stack: err instanceof Error ? (err.stack ?? '') : '',
+              id: file,
+              plugin: 'sendary',
+            },
+          });
+          return [];
         }
 
         const beforeManifest = `${_manifest}`;
