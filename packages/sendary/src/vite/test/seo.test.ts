@@ -12,6 +12,7 @@ import {
   writeSeoFiles,
 } from '~/vite/builder/seo';
 import { serverRendering } from '~/vite/builder/ssr';
+import { Link } from '~/components/Link';
 import React from 'react';
 
 describe('base path, trailingSlash, sitemap.xml, and robots.txt (FEAT-03)', () => {
@@ -19,20 +20,23 @@ describe('base path, trailingSlash, sitemap.xml, and robots.txt (FEAT-03)', () =
     expect(withBase('/docs/', 'assets/app.js')).toBe('/docs/assets/app.js');
     expect(withBase('/', '/assets/app.js')).toBe('/assets/app.js');
 
-    const html = serverRendering(() => React.createElement('div', null, 'Hi'), {
-      Layout: ({ children }: any) => children,
-      props: { props: {} },
-      template: '<html><head></head><body><div id="_app"></div></body></html>',
-      cssFiles: ['assets/style.css'],
-      staticManifest: { '/': 'home123' },
-      path: '/',
-      scripts: ['assets/app.js'],
-      base: '/my-repo/',
-    });
+    const html = serverRendering(
+      () => React.createElement(Link, { href: '/about', preload: true }, 'About'),
+      {
+        Layout: ({ children }: any) => children,
+        props: { props: {} },
+        template: '<html><head></head><body><div id="_app"></div></body></html>',
+        cssFiles: ['assets/style.css'],
+        staticManifest: { '/': 'home123', '/about': 'about123' },
+        path: '/',
+        scripts: ['assets/app.js'],
+        base: '/my-repo/',
+      },
+    );
 
     expect(html).toContain('href="/my-repo/assets/style.css"');
     expect(html).toContain('href="/my-repo/assets/app.js"');
-    expect(html).toContain('href="/my-repo/data/home123.json"');
+    expect(html).toContain('href="/my-repo/data/about123.json"');
   });
 
   it('generates sitemap.xml and robots.txt respecting base, trailingSlash, and exclusions', async () => {

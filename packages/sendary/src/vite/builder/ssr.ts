@@ -190,13 +190,6 @@ export const serverRendering = (
     `<script id="__SENDARY_DATA__" type="application/json">${escapeJsonForHtml(inlinePayload)}</script>`,
   );
 
-  const currentPageData = staticManifest[normalizeRouteKey(path)];
-  if (currentPageData) {
-    insert.push(
-      `<link rel="preload" href="${withBase(base, `data/${currentPageData}.json`)}" as="fetch"></link>`,
-    );
-  }
-
   for (const head of ssrCtx.head) {
     switch (head.type) {
       case 'html':
@@ -207,7 +200,7 @@ export const serverRendering = (
         const pageKey = normalizeRouteKey(head.data);
         if (staticManifest[pageKey]) {
           insert.push(
-            `<link rel="preload" href="${withBase(base, `data/${staticManifest[pageKey]}.json`)}" as="fetch"></link>`,
+            `<link rel="prefetch" href="${withBase(base, `data/${staticManifest[pageKey]}.json`)}" as="fetch" crossorigin="anonymous" />`,
           );
         } else {
           insert.push(`<!--${head.data}-->`);

@@ -9,6 +9,7 @@ import { collectCssFiles, parsePathname, serverRendering } from '~/vite/builder/
 import { replaceParamsInRoute } from '~/vite/builder/shared';
 import { normalizeRouteKey } from '~/utils/url';
 import { Island } from '~/components/Island';
+import { Link } from '~/components/Link';
 import { DefaultError } from '~/client/components/_error';
 import { createBuildSummary, sendaryBuild } from '~/vite/build';
 import { sendary } from '~/vite';
@@ -23,7 +24,7 @@ function DummyPage({ props }: { props?: any }) {
 }
 
 describe('serverRendering', () => {
-  it('should inject css, preload, and scripts into head', () => {
+  it('should inject css, modulepreload, and inline data without unused fetch preload', () => {
     const template = `<!DOCTYPE html><html><head><title>Test</title><script type="module" src="/assets/client.js"></script></head><body><div id="_app"></div></body></html>`;
 
     const html = serverRendering(DummyPage, {
@@ -39,8 +40,27 @@ describe('serverRendering', () => {
 
     expect(html).toContain('<link rel="stylesheet" href="/style.css" />');
     expect(html).toContain('<link rel="modulepreload" href="/client.js">');
+    expect(html).toContain('id="__SENDARY_DATA__"');
+    expect(html).not.toContain('rel="preload" href="/data/initial-page-data.json"');
+  });
+
+  it('should emit crossorigin prefetch link for <Link preload>', () => {
+    function PageWithLink() {
+      return React.createElement(Link, { href: '/about', preload: true }, 'About');
+    }
+
+    const html = serverRendering(PageWithLink, {
+      Layout: ({ children }: any) => children,
+      props: {},
+      template: '<html><head></head><body><div id="_app"></div></body></html>',
+      cssFiles: [],
+      staticManifest: { '/': 'home-data', '/about': 'about-data' },
+      path: '/',
+      scripts: [],
+    });
+
     expect(html).toContain(
-      '<link rel="preload" href="/data/initial-page-data.json" as="fetch"></link>',
+      '<link rel="prefetch" href="/data/about-data.json" as="fetch" crossorigin="anonymous" />',
     );
   });
 

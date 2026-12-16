@@ -53,11 +53,13 @@ external Vite apps.
 
 ## Invariants and gotchas
 
-- Static pages must stay JS-free. `serverRendering` injects client scripts/manifest only
-  when the rendered HTML contains `data-sendary-island`, and strips the `data-sendary-client`
-  script otherwise. Tests assert this; preserve the behavior.
-- `<Island>` is the only hydration boundary: it renders children with
-  `renderToStaticMarkup` on the server, then hydrates a separate root in the browser.
+- Production pages are pre-rendered to static HTML and hydrated in the browser with the
+  client runtime and page bundles. Sendary does **not** strip client JavaScript or emit
+  zero-JS static pages.
+- `<Island>` is an optional deferred-hydration boundary: it renders children with
+  `renderToStaticMarkup` on the server, skips hydrating that subtree during initial root
+  hydration, and hydrates it in a separate root later (`visible`, `idle`, or `load`). It
+  controls *when* a subtree hydrates, not which JavaScript is bundled or loaded.
 - `process.cwd()` drives page discovery and output everywhere. Tests create temp dirs,
   `process.chdir()` into them, and must restore the original cwd in `afterEach`.
 - Root Vitest uses `projects: ['packages/*/vitest.config.ts']` with `isolate: false` and
