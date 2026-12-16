@@ -119,13 +119,15 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
     apply: 'build',
 
     async config(config) {
-      initialize(config.build.outDir || 'dist', {});
+      config.build ??= {};
+      const outDir = config.build.outDir || 'dist';
+
+      initialize(outDir, {});
       pages = await compilePages({
         ...compilerOptions,
-        outdir: config.build.outDir || 'dist',
+        outdir: outDir,
       });
 
-      config.build ??= {};
       config.build.rollupOptions ??= {};
       config.build.rollupOptions.input ??= {};
 

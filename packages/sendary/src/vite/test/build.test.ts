@@ -8,7 +8,8 @@ import { Manifest } from 'vite';
 import { collectCssFiles, parsePathname, serverRendering } from '~/vite/builder/ssr';
 import { Island } from '~/components/Island';
 import { DefaultError } from '~/client/components/_error';
-import { createBuildSummary } from '~/vite/build';
+import { createBuildSummary, sendaryBuild } from '~/vite/build';
+import { sendary } from '~/vite';
 
 // React dummy component for page
 function DummyPage({ props }: { props?: any }) {
@@ -111,6 +112,69 @@ describe('createBuildSummary', () => {
       expect(summary).toContain('16 B');
     } finally {
       await rm(outdir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('config hooks with omitted config.build (IMP-01)', () => {
+  it('does not throw when config.build is undefined during build', async () => {
+    const originalCwd = process.cwd();
+    const tempDir = await mkdtemp(join(tmpdir(), 'sendary-imp01-'));
+
+    try {
+      await mkdir(join(tempDir, 'pages'), { recursive: true });
+      await writeFile(
+        join(tempDir, 'package.json'),
+        JSON.stringify({ name: 'test-app', private: true }),
+      );
+      await writeFile(
+        join(tempDir, 'pages', 'index.tsx'),
+        'export default function Home() { return null; }\n',
+      );
+      await writeFile(
+        join(tempDir, 'index.html'),
+        '<!DOCTYPE html><html><head></head><body>%body%</body></html>',
+      );
+
+      process.chdir(tempDir);
+
+      const [mainPlugin] = sendary();
+      const mainConfig: any = {};
+      const mainConfigHook =
+        typeof mainPlugin.config === 'function'
+          ? mainPlugin.config
+          : mainPlugin.config?.handler;
+      await mainConfigHook?.call({} as any, mainConfig, {
+        command: 'build',
+        mode: 'production',
+      });
+
+      expect(mainConfig.resolve.alias['$sendary-pages']).toBe(
+        join('dist', 'manifest.js'),
+      );
+
+      const buildPlugin = sendaryBuild();
+      const buildConfig: any = {
+        configFile: false,
+        root: tempDir,
+        server: { watch: null },
+        optimizeDeps: { noDiscovery: true },
+      };
+      const buildConfigHook =
+        typeof buildPlugin.config === 'function'
+          ? buildPlugin.config
+          : buildPlugin.config?.handler;
+      await buildConfigHook?.call({} as any, buildConfig, {
+        command: 'build',
+        mode: 'production',
+      });
+
+      expect(buildConfig.build).toBeDefined();
+      expect(buildConfig.build.manifest).toBe(true);
+      expect(buildConfig.build.rollupOptions.input['index.html']).toBe('index.html');
+    } finally {
+      process.chdir(originalCwd);
+      await rm(tempDir, { recursive: true, force: true });
     }
   });
 });

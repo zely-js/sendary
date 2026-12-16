@@ -106,7 +106,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         config.resolve ??= {};
         config.resolve.alias ??= {};
         config.resolve.alias['$sendary-pages'] = join(
-          env.command === 'serve' ? dist : config.build.outDir || 'dist',
+          env.command === 'serve' ? dist : config.build?.outDir || 'dist',
           'manifest.js',
         );
       },
