@@ -227,4 +227,43 @@ describe('sendary dev HMR', () => {
     expect(result).toBeUndefined();
     expect(invalidateModule).not.toHaveBeenCalledWith(mockModule);
   });
+
+  it('mounts /.sendary/__page_data middleware in serve mode regardless of NODE_ENV (IMP-03)', async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    delete process.env.NODE_ENV;
+
+    try {
+      directory = await mkdtemp(join(tmpdir(), 'sendary-imp03-'));
+      const pagesDirectory = join(directory, 'pages');
+      const outdir = join(directory, '.sendary');
+
+      await mkdir(pagesDirectory, { recursive: true });
+      await writeFile(
+        join(pagesDirectory, 'index.tsx'),
+        'export default () => <div>Home</div>;',
+      );
+
+      process.chdir(directory);
+
+      const [sendaryPlugin] = sendary({ compileOptions: { outdir } });
+      const plugin = sendaryPlugin as any;
+      plugin.config({}, { command: 'serve', mode: 'development' });
+
+      const use = vi.fn();
+      const unwatch = vi.fn();
+      await plugin.configureServer({
+        watcher: { unwatch },
+        middlewares: { use },
+        config: { command: 'serve' },
+      });
+
+      expect(use).toHaveBeenCalledWith('/.sendary/__page_data', expect.any(Function));
+    } finally {
+      if (previousNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+    }
+  });
 });

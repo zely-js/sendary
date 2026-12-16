@@ -37,7 +37,6 @@ const resolvedRouterModuleId = '\0' + routerModuleId;
  * https://sendary.vercel.app/docs/installation
  */
 export function sendary(options?: BaseConfig): Plugin[] {
-  const isDev = process.env.NODE_ENV === 'development';
   const dist = options?.compileOptions?.outdir ?? join(process.cwd(), '.sendary');
   const _manifest_object: PageManifest[] = [];
   const _server_props = new Map<string, any>();
@@ -242,7 +241,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
         initialize(options?.compileOptions?.outdir, _pages);
 
-        if (isDev) {
+        const command = env?.command ?? server.config?.command;
+        if (command === 'serve') {
           server.middlewares.use('/.sendary/__page_data', async (req, res) => {
             const url = new URL(req.url, 'http://localhost');
             const page = url.searchParams.get('page') || '/';
