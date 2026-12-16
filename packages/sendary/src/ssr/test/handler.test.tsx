@@ -52,6 +52,8 @@ describe('Hybrid SSR Fetch handler and deployment adapters (FEAT-11)', () => {
 
     const notFoundRes = await handler(new Request('https://example.com/users/missing'));
     expect(notFoundRes.status).toBe(404);
+    const notFoundHtml = await notFoundRes.text();
+    expect(notFoundHtml).toContain('"status":404');
 
     const redirectRes = await handler(new Request('https://example.com/users/legacy'));
     expect(redirectRes.status).toBe(302);

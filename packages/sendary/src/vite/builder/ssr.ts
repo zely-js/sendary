@@ -8,6 +8,10 @@ import { renderToString } from 'react-dom/server';
 import React from 'react';
 import { ViteDevServer, Manifest } from 'vite';
 
+import {
+  PAGE_DYNAMIC_EXPORT,
+  PAGE_SERVER_SIDE_DATA_FUNCTION,
+} from '~/compiler/constants';
 import { DefaultError } from '~/client/components/_error';
 import { DefaultLayout } from '~/client/components/_layout';
 import { compilePages } from '~/core/routing';
@@ -44,6 +48,7 @@ interface SSRProps {
   path: string;
   scripts: string[];
   base?: string;
+  status?: number;
 }
 
 export function parsePathname(url: string) {
@@ -137,6 +142,7 @@ export const serverRendering = (
     path,
     scripts,
     base,
+    status,
   }: SSRProps,
 ) => {
   resetIslandCounter();
@@ -172,10 +178,14 @@ export const serverRendering = (
     insert.push(`<link rel="modulepreload" href="${withBase(base, script)}"></link>`);
   }
 
-  const inlinePayload = {
+  const resolvedStatus = status ?? (props as any)?.status;
+  const inlinePayload: Record<string, any> = {
     path: normalizeRouteKey(path),
     props: (props as any)?.props ?? {},
   };
+  if (typeof resolvedStatus === 'number') {
+    inlinePayload.status = resolvedStatus;
+  }
   insert.push(
     `<script id="__SENDARY_DATA__" type="application/json">${escapeJsonForHtml(inlinePayload)}</script>`,
   );
@@ -338,6 +348,9 @@ export async function createStaticHTML(
       paramsList = options.paramsCache.get(pageName) ?? null;
     } else {
       const data = await import(pathToFileURL(page.server).href);
+      if (data[PAGE_DYNAMIC_EXPORT] === true || data[PAGE_SERVER_SIDE_DATA_FUNCTION]) {
+        continue;
+      }
       paramsList = await getStaticParams(
         pageName,
         data,

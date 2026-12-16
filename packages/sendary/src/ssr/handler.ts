@@ -62,6 +62,7 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
         path: pathname,
         scripts: [],
         base: options.base,
+        status: 404,
       });
       return new Response(html, {
         status: 404,

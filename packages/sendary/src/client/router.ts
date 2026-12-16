@@ -33,7 +33,7 @@ function stripBase(pathname: string): string {
 let staticManifestCache: Record<string, string | null> | null = null;
 let staticManifestPromise: Promise<Record<string, string | null>> | null = null;
 
-function readInlinePageData(): { path: string; props: any } | null {
+function readInlinePageData(): { path: string; props: any; status?: number } | null {
   if (isServerSide) return null;
   const el = document.getElementById('__SENDARY_DATA__');
   if (!el?.textContent) return null;
@@ -353,6 +353,7 @@ export class Router {
     if (inlineData && typeof inlineData.path === 'string') {
       this.data.set(normalizeRouteKey(inlineData.path), {
         props: inlineData.props ?? {},
+        ...(inlineData.status !== undefined ? { status: inlineData.status } : {}),
       });
     }
   }

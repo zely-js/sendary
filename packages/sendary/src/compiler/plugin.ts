@@ -43,6 +43,7 @@ export function sideEffectPlugin(options?: CompileOptions): Plugin {
           args.path.startsWith('.') || args.path.startsWith('/');
         if (
           BUILTIN_MODULES.includes(args.path) ||
+          args.path === 'sendary' ||
           (options?.ignoreSideEffects &&
             !isRelativeOrAbsolute &&
             !preserved.includes(args.path))

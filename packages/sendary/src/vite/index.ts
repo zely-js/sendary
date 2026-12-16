@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 
 import { ConfigEnv, Plugin } from 'vite';
 
@@ -42,10 +42,16 @@ const resolvedClientModuleId = '\0' + clientModuleId;
 const routerModuleId = '$sendary-router';
 const resolvedRouterModuleId = '\0' + routerModuleId;
 
+function getModuleDir(): string {
+  if (typeof __dirname !== 'undefined') return __dirname;
+  return dirname(fileURLToPath(import.meta.url));
+}
+
 function resolveRuntimeFile(filename: string): string {
-  const localPath = join(__dirname, filename);
+  const baseDir = getModuleDir();
+  const localPath = join(baseDir, filename);
   if (existsSync(localPath)) return localPath;
-  const distPath = join(__dirname, '..', '..', 'dist', filename);
+  const distPath = join(baseDir, '..', '..', 'dist', filename);
   if (existsSync(distPath)) return distPath;
   return localPath;
 }

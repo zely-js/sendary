@@ -128,8 +128,8 @@ export function sendaryImagePlugin(): Plugin {
 
       if (isBuild && ext.toLowerCase() !== '.svg') {
         try {
-          const sharpModuleName = 'sharp';
-          const sharpMod: any = await import(sharpModuleName);
+          const sharpModuleName = ['sh', 'arp'].join('');
+          const sharpMod: any = await import(/* @vite-ignore */ sharpModuleName);
           const sharpFn = sharpMod.default ?? sharpMod;
           const baseName = basename(cleanPath, ext);
 
