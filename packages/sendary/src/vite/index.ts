@@ -32,6 +32,14 @@ const resolvedClientModuleId = '\0' + clientModuleId;
 const routerModuleId = '$sendary-router';
 const resolvedRouterModuleId = '\0' + routerModuleId;
 
+function resolveRuntimeFile(filename: string): string {
+  const localPath = join(__dirname, filename);
+  if (existsSync(localPath)) return localPath;
+  const distPath = join(__dirname, '..', '..', 'dist', filename);
+  if (existsSync(distPath)) return distPath;
+  return localPath;
+}
+
 /**
  * Creates the Vite plugins that compile pages, serve dev data, and build the static site.
  * https://sendary.vercel.app/docs/installation
@@ -238,6 +246,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         server.watcher.unwatch(dist);
 
         _pages = await compilePages(options?.compileOptions);
+        generateManifest(_pages, true);
 
         initialize(options?.compileOptions?.outdir, _pages);
 
@@ -337,7 +346,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
       load(id) {
         if (id === resolvedClientModuleId) {
           return {
-            code: readFileSync(join(__dirname, 'client.mjs'), 'utf-8'),
+            code: readFileSync(resolveRuntimeFile('client.mjs'), 'utf-8'),
           };
         } else if (id === resolvedManifestModuleId) {
           return {
@@ -345,7 +354,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
           };
         } else if (id === resolvedRouterModuleId) {
           return {
-            code: readFileSync(join(__dirname, 'router.mjs'), 'utf-8'),
+            code: readFileSync(resolveRuntimeFile('router.mjs'), 'utf-8'),
           };
         }
       },

@@ -1,0 +1,163 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import react from '@vitejs/plugin-react';
+import { build, createServer } from 'vite';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { sendary } from '~/vite';
+
+describe('sendary Vite E2E integration (QUAL-02)', () => {
+  const originalCwd = process.cwd();
+  let fixtureDir: string;
+
+  afterEach(async () => {
+    process.chdir(originalCwd);
+    if (fixtureDir) {
+      await rm(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  async function createFixture() {
+    fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-'));
+    await mkdir(join(fixtureDir, 'pages', 'post'), { recursive: true });
+
+    await writeFile(
+      join(fixtureDir, 'package.json'),
+      JSON.stringify({ name: 'sendary-e2e-fixture', private: true, type: 'module' }),
+    );
+    await writeFile(join(fixtureDir, 'yarn.lock'), '');
+
+    await writeFile(
+      join(fixtureDir, 'index.html'),
+      `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Fixture</title>
+  </head>
+  <body>
+    %body%
+    <script type="module" src="/.sendary/client.js"></script>
+  </body>
+</html>`,
+    );
+
+    await writeFile(
+      join(fixtureDir, 'pages', 'index.tsx'),
+      `export function getStaticProps() {
+  return { greeting: 'Hello Sendary E2E' };
+}
+
+export default function Home({ props }: { props: { greeting: string } }) {
+  return <main><h1>{props.greeting}</h1></main>;
+}
+`,
+    );
+
+    await writeFile(
+      join(fixtureDir, 'pages', 'about.tsx'),
+      `export default function About() {
+  return <section>About Page</section>;
+}
+`,
+    );
+
+    await writeFile(
+      join(fixtureDir, 'pages', 'post', '[id].tsx'),
+      `export function getStaticParams() {
+  return [{ id: 'hello-world' }];
+}
+
+export function getStaticProps({ params }: { params: { id: string } }) {
+  return { slug: params.id };
+}
+
+export default function Post({ props }: { props: { slug: string } }) {
+  return <article>Post: {props.slug}</article>;
+}
+`,
+    );
+
+    return fixtureDir;
+  }
+
+  it('builds static HTML, 404.html, and data JSON with minimal Vite config', async () => {
+    const dir = await createFixture();
+    process.chdir(dir);
+
+    await build({
+      configFile: false,
+      root: dir,
+      logLevel: 'silent',
+      plugins: [react(), ...sendary()],
+    });
+
+    const outDir = join(dir, 'dist');
+    expect(existsSync(join(outDir, 'index.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'about', 'index.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'post', 'hello-world.html'))).toBe(true);
+    expect(existsSync(join(outDir, '404.html'))).toBe(true);
+
+    const homeHtml = readFileSync(join(outDir, 'index.html'), 'utf-8');
+    expect(homeHtml).toContain('Hello Sendary E2E');
+
+    const aboutHtml = readFileSync(join(outDir, 'about', 'index.html'), 'utf-8');
+    expect(aboutHtml).toContain('About Page');
+
+    const postHtml = readFileSync(join(outDir, 'post', 'hello-world.html'), 'utf-8');
+    expect(postHtml).toContain('Post:');
+    expect(postHtml).toContain('hello-world');
+  }, 30000);
+
+  it('serves static props via /.sendary/__page_data in dev server', async () => {
+    const dir = await createFixture();
+    process.chdir(dir);
+
+    const server = await createServer({
+      configFile: false,
+      root: dir,
+      logLevel: 'silent',
+      server: { middlewareMode: true, watch: null },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [react(), ...sendary()],
+    });
+
+    try {
+      const invokeMiddleware = (url: string) =>
+        new Promise<string>((resolve) => {
+          const req: any = {
+            url,
+            originalUrl: url,
+            method: 'GET',
+            headers: { host: 'localhost' },
+          };
+          const res: any = {
+            statusCode: 200,
+            setHeader: () => {},
+            getHeader: () => undefined,
+            end: (body?: string) => resolve(body ?? ''),
+          };
+          server.middlewares(req, res, () => resolve(''));
+        });
+
+      const homeRes = JSON.parse(await invokeMiddleware('/.sendary/__page_data?page=/'));
+      expect(homeRes.status).toBe(200);
+      expect(homeRes.props).toEqual({ greeting: 'Hello Sendary E2E' });
+
+      const postRes = JSON.parse(
+        await invokeMiddleware('/.sendary/__page_data?page=/post/hello-world'),
+      );
+      expect(postRes.status).toBe(200);
+      expect(postRes.props).toEqual({ slug: 'hello-world' });
+
+      const notFoundRes = JSON.parse(
+        await invokeMiddleware('/.sendary/__page_data?page=/post/unknown'),
+      );
+      expect(notFoundRes.status).toBe(404);
+    } finally {
+      await server.close();
+    }
+  }, 30000);
+});

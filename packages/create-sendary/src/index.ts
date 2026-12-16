@@ -24,44 +24,50 @@ interface CLIOptions {
   force?: boolean | string;
 }
 
-// The CJS build exposes the CLI factory as a nested `default` export.
-const createProgram =
-  typeof animaux === 'function'
-    ? animaux
-    : (animaux as unknown as { default: typeof animaux }).default;
+export function runCLI(argv = process.argv.slice(2)) {
+  // The CJS build exposes the CLI factory as a nested `default` export.
+  const createProgram =
+    typeof animaux === 'function'
+      ? animaux
+      : (animaux as unknown as { default: typeof animaux }).default;
 
-const app = createProgram({ name: 'create-sendary' })
-  .version(version)
-  .option('--force', 'Create the app even if the target directory is not empty');
+  const app = createProgram({ name: 'create-sendary' })
+    .version(version)
+    .option('--force', 'Create the app even if the target directory is not empty');
 
-app.action(({ options }) => {
-  const { __: positional = [], force } = options as CLIOptions;
+  app.action(({ options }) => {
+    const { __: positional = [], force } = options as CLIOptions;
 
-  let directory = positional[0];
-  let overwrite = force === true;
+    let directory = positional[0];
+    let overwrite = force === true;
 
-  // `animaux` treats the token after `--force` as its value.
-  if (typeof force === 'string' && force !== 'true' && force !== 'false') {
-    directory ??= force;
-    overwrite = true;
-  }
+    // `animaux` treats the token after `--force` as its value.
+    if (typeof force === 'string' && force !== 'true' && force !== 'false') {
+      directory ??= force;
+      overwrite = true;
+    }
 
-  try {
-    createApp(directory ?? defaultDirectory, overwrite);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    try {
+      createApp(directory ?? defaultDirectory, overwrite);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
 
-    console.error(`\n${message}\n`);
-    process.exitCode = 1;
-  }
-});
+      console.error(`\n${message}\n`);
+      process.exitCode = 1;
+    }
+  });
 
-app.parse(process.argv.slice(2));
+  app.parse(argv);
+}
+
+if (!process.env.VITEST) {
+  runCLI();
+}
 
 /**
  * Copies the starter template to a new directory and sets the package name.
  */
-function createApp(directory: string, force: boolean) {
+export function createApp(directory: string, force: boolean) {
   const target = resolve(process.cwd(), directory);
   const name = toPackageName(basename(target));
   const displayDirectory = relative(process.cwd(), target) || '.';
@@ -127,7 +133,7 @@ function copyDirectory(source: string, target: string) {
   }
 }
 
-function toPackageName(input: string): string {
+export function toPackageName(input: string): string {
   const name = input
     .trim()
     .toLowerCase()
