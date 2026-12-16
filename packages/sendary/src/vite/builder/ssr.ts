@@ -15,6 +15,7 @@ import { changeExtension } from '~/utils/path';
 import { Spinner } from '~/utils/spinner';
 import { getUniqueArray } from '~/utils/array';
 import { escapeJsonForHtml, normalizeRouteKey } from '~/utils/url';
+import { isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { resetIslandCounter } from '~/components/Island';
 import { SendaryErrorComponent, SendaryLayout, SendaryPage } from '../type';
 
@@ -26,7 +27,8 @@ import {
 } from './shared';
 
 interface SSRProps {
-  Layout: any;
+  Layout?: any;
+  Layouts?: any[];
   props: object;
   template: string;
   cssFiles: string[];
@@ -102,7 +104,7 @@ function getHtmlOutput(outdir: string, route: string, params: boolean) {
 
 export const serverRendering = (
   children: any,
-  { Layout, props, template, cssFiles, staticManifest, path, scripts }: SSRProps,
+  { Layout, Layouts, props, template, cssFiles, staticManifest, path, scripts }: SSRProps,
 ) => {
   resetIslandCounter();
   global.__SENDARY_SSR_DATA__ = {
@@ -116,7 +118,12 @@ export const serverRendering = (
     ...props,
     key: path,
   });
-  const string = renderToString(React.createElement(Layout, null, component));
+  const layoutChain = Layouts?.length ? Layouts : Layout ? [Layout] : [DefaultLayout];
+  const wrapped = layoutChain.reduceRight(
+    (acc, LayoutComp) => React.createElement(LayoutComp, null, acc),
+    component,
+  );
+  const string = renderToString(wrapped);
   const insert: string[] = [];
 
   for (const cssChunk of cssFiles) {
@@ -200,9 +207,26 @@ export async function createStaticHTML(
   spinner.message = 'Generating html files...';
   spinner.start();
 
-  const getLayout = async (): Promise<SendaryLayout> => {
-    if (!pages['[layout]']) return DefaultLayout;
-    return (await vite.ssrLoadModule(pages['[layout]'].client))._page;
+  const loadedLayouts = new Map<
+    string,
+    { Component: SendaryLayout; css: string[]; script?: string }
+  >();
+
+  const loadLayoutByKey = async (layoutKey: string) => {
+    if (loadedLayouts.has(layoutKey)) return loadedLayouts.get(layoutKey)!;
+    const entry = pages[layoutKey];
+    if (!entry) {
+      const fallback = { Component: DefaultLayout, css: [], script: undefined };
+      loadedLayouts.set(layoutKey, fallback);
+      return fallback;
+    }
+    const Component: SendaryLayout = (await vite.ssrLoadModule(entry.client))._page;
+    const compiledFile = relative(process.cwd(), entry.client).replace(/\\/g, '/');
+    const css = collectCssFiles(manifest, compiledFile);
+    const script = manifest[compiledFile]?.file;
+    const info = { Component, css, script };
+    loadedLayouts.set(layoutKey, info);
+    return info;
   };
 
   const getError = async (): Promise<SendaryErrorComponent> => {
@@ -214,23 +238,20 @@ export async function createStaticHTML(
     return (await vite.ssrLoadModule(path))._page;
   };
 
-  const [ErrorComponent, Layout] = await Promise.all([getError(), getLayout()]);
-
-  const layoutCompiledFile = pages['[layout]']
-    ? relative(process.cwd(), pages['[layout]'].client).replace(/\\/g, '/')
-    : null;
-  const layoutCss = layoutCompiledFile
-    ? collectCssFiles(manifest, layoutCompiledFile)
-    : [];
-  const layoutScript = layoutCompiledFile
-    ? manifest[layoutCompiledFile]?.file
-    : undefined;
+  const [ErrorComponent, rootLayoutInfo] = await Promise.all([
+    getError(),
+    loadLayoutByKey('[layout]'),
+  ]);
+  const Layout = rootLayoutInfo.Component;
+  const layoutCss = rootLayoutInfo.css;
 
   await mkdir(join(outdir, 'data'), { recursive: true });
   await writeFile(join(outdir, 'data', '_empty.json'), '{}');
 
+  const allPageKeys = Object.keys(pages);
   const renderTasks: Array<{
     Client: SendaryPage;
+    Layouts: SendaryLayout[];
     route: string;
     outStaticPage: string;
     params: Record<string, string>;
@@ -239,6 +260,10 @@ export async function createStaticHTML(
   }> = [];
 
   for (const pageName in pages) {
+    if (isSpecialRouteKey(pageName)) {
+      continue;
+    }
+
     const page = pages[pageName];
     let paramsList: Record<string, string>[] | null;
 
@@ -262,17 +287,26 @@ export async function createStaticHTML(
     const scripts = collectJavaScriptFiles(manifest, compiledFile);
     const Client = await getClientComponent(page.client);
 
+    const layoutKeys = resolveLayoutChain(pageName, allPageKeys);
+    const pageLayouts = await Promise.all(layoutKeys.map(loadLayoutByKey));
+    const layoutComponents = pageLayouts.length
+      ? pageLayouts.map((l) => l.Component)
+      : [DefaultLayout];
+    const chainCss = pageLayouts.flatMap((l) => l.css);
+    const chainScripts = pageLayouts.map((l) => l.script).filter(Boolean) as string[];
+
     for (const params of paramsList ?? [null]) {
       const route = replaceParamsInRoute(pageName, params ?? {});
       const outStaticPage = getHtmlOutput(outdir, route, Boolean(paramsList));
 
       renderTasks.push({
         Client,
+        Layouts: layoutComponents,
         route,
         outStaticPage,
         params: params ?? {},
-        cssFiles: getUniqueArray([...cssFiles, ...layoutCss]),
-        scripts: getUniqueArray([layoutScript, ...scripts].filter(Boolean)),
+        cssFiles: getUniqueArray([...cssFiles, ...chainCss]),
+        scripts: getUniqueArray([...chainScripts, ...scripts].filter(Boolean)),
       });
     }
   }
@@ -281,7 +315,7 @@ export async function createStaticHTML(
     spinner.message = `Generating html files... - ${task.route}`;
 
     const ssrProps: SSRProps = {
-      Layout,
+      Layouts: task.Layouts,
       props: {
         props: readStaticProps(outdir, staticManifest, task.route),
         params: task.params,

@@ -22,6 +22,31 @@ describe('sendary Vite E2E integration (QUAL-02)', () => {
   async function createFixture() {
     fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-'));
     await mkdir(join(fixtureDir, 'pages', 'post'), { recursive: true });
+    await mkdir(join(fixtureDir, 'pages', '(marketing)'), { recursive: true });
+
+    await writeFile(
+      join(fixtureDir, 'pages', '_layout.tsx'),
+      `export default function RootLayout({ children }: { children: any }) {
+  return <div data-layout="root">{children}</div>;
+}
+`,
+    );
+
+    await writeFile(
+      join(fixtureDir, 'pages', '(marketing)', '_layout.tsx'),
+      `export default function MarketingLayout({ children }: { children: any }) {
+  return <section data-layout="marketing">{children}</section>;
+}
+`,
+    );
+
+    await writeFile(
+      join(fixtureDir, 'pages', '(marketing)', 'pricing.tsx'),
+      `export default function Pricing() {
+  return <p>Pricing Plans</p>;
+}
+`,
+    );
 
     await writeFile(
       join(fixtureDir, 'package.json'),
@@ -119,6 +144,14 @@ export default function Post({ props }: { props: { slug: string } }) {
 
     const aboutHtml = readFileSync(join(outDir, 'about', 'index.html'), 'utf-8');
     expect(aboutHtml).toContain('About Page');
+    expect(aboutHtml).toContain('data-layout="root"');
+
+    // FEAT-01: route group (marketing) stripped from URL and nested layout applied
+    expect(existsSync(join(outDir, 'pricing', 'index.html'))).toBe(true);
+    const pricingHtml = readFileSync(join(outDir, 'pricing', 'index.html'), 'utf-8');
+    expect(pricingHtml).toContain('data-layout="root"');
+    expect(pricingHtml).toContain('data-layout="marketing"');
+    expect(pricingHtml).toContain('Pricing Plans');
 
     const postHtml = readFileSync(join(outDir, 'post', 'hello-world.html'), 'utf-8');
     expect(postHtml).toContain('Post:');

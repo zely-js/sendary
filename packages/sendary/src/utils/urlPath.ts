@@ -4,6 +4,42 @@ function escapeRegExp(segment: string): string {
   return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+export function isRouteGroupSegment(segment: string): boolean {
+  return /^\([^)]+\)$/.test(segment);
+}
+
+export function isSpecialRouteKey(routeKey: string): boolean {
+  return (
+    routeKey === '[layout]' || routeKey === '[error]' || routeKey.startsWith('[layout]:')
+  );
+}
+
+export function resolveLayoutChain(pagePath: string, allKeys: string[]): string[] {
+  const keySet = new Set(allKeys);
+  const chain: string[] = [];
+
+  if (keySet.has('[layout]')) {
+    chain.push('[layout]');
+  }
+
+  const normalized = pagePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const segments = normalized.split('/');
+  // Drop the filename segment
+  segments.pop();
+
+  let prefix = '';
+  for (const seg of segments) {
+    if (!seg) continue;
+    prefix += `/${seg}`;
+    const layoutKey = `[layout]:${prefix}`;
+    if (keySet.has(layoutKey)) {
+      chain.push(layoutKey);
+    }
+  }
+
+  return chain;
+}
+
 export function convertToRegex(path: string): RouteResult {
   const params: string[] = [];
 
@@ -12,7 +48,9 @@ export function convertToRegex(path: string): RouteResult {
     processedPath = processedPath.slice(0, -6);
   }
 
-  const parts = processedPath.split('/').filter((part) => part !== '');
+  const parts = processedPath
+    .split('/')
+    .filter((part) => part !== '' && !isRouteGroupSegment(part));
 
   const regexParts = parts.map((part) => {
     if (part.startsWith('[...') && part.endsWith(']')) {

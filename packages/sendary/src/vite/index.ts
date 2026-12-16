@@ -17,7 +17,7 @@ import {
 } from '~/compiler/constants';
 import { scanDirectory } from '~/utils/fs';
 import { encodeJSON, normalizeRouteKey } from '~/utils/url';
-import { convertToRegex } from '~/utils/urlPath';
+import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { findPage as findPageDev } from '~/utils/find';
 
 import { sendaryBuild, SharedBuildState } from './build';
@@ -74,11 +74,15 @@ export function sendary(options?: BaseConfig): Plugin[] {
     _manifest_object.length = 0;
 
     const manifest: string[] = [];
+    const allKeys = Object.keys(rawManif);
 
     for (const pagePath in rawManif) {
       const converted = convertToRegex(pagePath);
       const relativePath = relative(dist, rawManif[pagePath].client).replace(/\\/g, '/');
-      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}}`;
+      const layouts = isSpecialRouteKey(pagePath)
+        ? []
+        : resolveLayoutChain(pagePath, allKeys);
+      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}, layouts: ${JSON.stringify(layouts)}}`;
 
       manifest.push(code);
       _manifest_object.push({
@@ -88,6 +92,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         params: converted.params,
         buildPath: relativePath,
         buildServerPath: rawManif[pagePath].server,
+        layouts,
       });
     }
 

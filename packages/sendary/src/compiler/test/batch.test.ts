@@ -131,7 +131,7 @@ export default () => <div>{logo}{rawText}</div>;`,
     expect(compiled['[layout]'].client.replace(/\\/g, '/')).toContain(
       '/client/_layout.js',
     );
-    expect(compiled['/blog/_layout.tsx']).toBeDefined();
+    expect(compiled['[layout]:/blog']).toBeDefined();
 
     const indexClient = readFileSync(compiled['/index.tsx'].client, 'utf-8');
     expect(indexClient).not.toContain('\\\\');

@@ -8,6 +8,7 @@ import { compilePages } from '~/core/routing';
 import { randomString16 } from '~/utils/random';
 import { Spinner } from '~/utils/spinner';
 import { normalizeRouteKey } from '~/utils/url';
+import { isSpecialRouteKey } from '~/utils/urlPath';
 
 import {
   getDefaultConcurrency,
@@ -45,6 +46,10 @@ export async function createStaticProps(
   }> = [];
 
   for (const pageName of pageNames) {
+    if (isSpecialRouteKey(pageName)) {
+      staticManifest[pageName] = null;
+      continue;
+    }
     spinner.message = `Generating static data - collecting pages (${pageName})`;
 
     const page = pages[pageName];

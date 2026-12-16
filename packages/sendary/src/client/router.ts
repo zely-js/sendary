@@ -257,6 +257,8 @@ export class Router {
 
   layout: any;
 
+  layouts: Record<string, any> = {};
+
   error: any;
 
   modules: Record<string, any> = {};
@@ -394,14 +396,23 @@ export class Router {
     }
   }
 
-  async loadLayout() {
-    if (this.layout) return this.layout;
+  async loadLayout(layoutKey: string = '[layout]') {
+    if (layoutKey === '[layout]' && this.layout) return this.layout;
+    if (this.layouts[layoutKey]) return this.layouts[layoutKey];
 
-    this.layout = pages['[layout]']
-      ? await pages['[layout]']()
-      : { _page: DefaultLayout };
+    const loaded = pages[layoutKey] ? await pages[layoutKey]() : { _page: DefaultLayout };
 
-    return this.layout;
+    this.layouts[layoutKey] = loaded;
+    if (layoutKey === '[layout]') {
+      this.layout = loaded;
+    }
+
+    return loaded;
+  }
+
+  async loadLayouts(layoutKeys: string[] = []) {
+    await this.loadLayout('[layout]');
+    await Promise.all(layoutKeys.map((key) => this.loadLayout(key)));
   }
 
   async loadError() {
@@ -437,7 +448,7 @@ export class Router {
     const data = this.fetchPageDataDeduped(key);
 
     const [, , loadedModule, loadedData] = await Promise.all([
-      this.loadLayout(),
+      this.loadLayouts(page.layouts ?? []),
       this.loadError(),
       pageModule,
       data,

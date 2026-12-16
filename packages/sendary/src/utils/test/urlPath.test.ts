@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertToRegex } from '../urlPath';
+import { convertToRegex, resolveLayoutChain } from '../urlPath';
 
 describe('convertToRegex', () => {
   it('should match static route with or without trailing slash', () => {
@@ -38,5 +38,23 @@ describe('convertToRegex', () => {
     expect(regex.test('/v1.0/docs+faq')).toBe(true);
     expect(regex.test('/v1X0/docs+faq')).toBe(false);
     expect(regex.test('/v1.0/docsfaq')).toBe(false);
+  });
+
+  it('strips route group segments and resolves nested layout chains (FEAT-01)', () => {
+    const { regex } = convertToRegex('/(marketing)/pricing.tsx');
+    expect(regex.test('/pricing')).toBe(true);
+    expect(regex.test('/(marketing)/pricing')).toBe(false);
+
+    const allKeys = [
+      '[layout]',
+      '[layout]:/(marketing)',
+      '[layout]:/(marketing)/docs',
+      '/(marketing)/docs/intro.tsx',
+    ];
+    expect(resolveLayoutChain('/(marketing)/docs/intro.tsx', allKeys)).toEqual([
+      '[layout]',
+      '[layout]:/(marketing)',
+      '[layout]:/(marketing)/docs',
+    ]);
   });
 });

@@ -66,12 +66,13 @@ function App() {
   }
 
   const params = matchUrlToRoute(url, { params: page.params, regex: page.regexp });
+  const pageElement = React.createElement(Page, { key: location, ...pageData, params });
 
-  return React.createElement(
-    Layout,
-    null,
-    React.createElement(Page, { key: location, ...pageData, params }),
-  );
+  const layoutKeys = page.layouts?.length ? page.layouts : ['[layout]'];
+  return layoutKeys.reduceRight<React.ReactElement>((acc, layoutKey) => {
+    const LayoutComp: any = router.layouts?.[layoutKey]?._page ?? Layout;
+    return React.createElement(LayoutComp, { key: layoutKey }, acc);
+  }, pageElement);
 }
 
 let compilingInterval: ReturnType<typeof setInterval>;

@@ -30,11 +30,12 @@ export async function compilePages(
   for (const page of pages) {
     const rel = relative(baseDir, page).replace(/\\/g, '/');
     const pageName = parse(page).name;
-    const isRootLevel = dirname(rel) === '.';
+    const relDir = dirname(rel).replace(/\\/g, '/');
+    const isRootLevel = relDir === '.';
     let name = prettyURL(rel);
 
-    if (isRootLevel && pageName === '_layout') {
-      name = '[layout]';
+    if (pageName === '_layout') {
+      name = isRootLevel ? '[layout]' : `[layout]:/${relDir}`;
     } else if (isRootLevel && pageName === '_error') {
       name = '[error]';
     }

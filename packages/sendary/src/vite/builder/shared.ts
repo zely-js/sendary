@@ -30,9 +30,15 @@ export function replaceParamsInRoute(
   route: string,
   params: { [key: string]: string },
 ): string {
-  // Strip file extension and trailing /index BEFORE substituting param values
-  // so dots inside param values (e.g. "john.doe") are preserved.
+  // Strip file extension, route group segments (e.g. (marketing)), and trailing /index
+  // BEFORE substituting param values so dots inside param values are preserved.
   let result = route.replace(/\.[^/.]+$/, '');
+  result =
+    '/' +
+    result
+      .split('/')
+      .filter((seg) => seg !== '' && !/^\([^)]+\)$/.test(seg))
+      .join('/');
   result = result.replace(/\/index$/, '') || '/';
 
   const paramRegex = /\[([^\]]+)\]/g;

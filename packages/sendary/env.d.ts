@@ -9,6 +9,7 @@ declare module '$sendary-manifest' {
     params: string[];
     buildPath: string;
     buildServerPath: string;
+    layouts?: string[];
     allowedParams?: Record<string, string[]>;
   }
 
@@ -86,6 +87,8 @@ declare module '$sendary-router' {
     routes: PageManifest[];
 
     layout: { _page: SendaryLayout };
+
+    layouts: Record<string, { _page: SendaryLayout }>;
 
     error: { _page: SendaryErrorComponent };
 
