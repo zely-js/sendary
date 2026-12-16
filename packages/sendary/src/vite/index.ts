@@ -514,6 +514,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
         }
       },
     },
-    sendaryBuild(options?.compileOptions || {}, sharedState),
+    sendaryBuild(options?.compileOptions || {}, sharedState, options || {}),
   ];
 }

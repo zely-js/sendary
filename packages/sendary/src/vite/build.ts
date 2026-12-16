@@ -5,7 +5,7 @@ import { createServer, Manifest, Plugin, ResolvedConfig, ViteDevServer } from 'v
 
 import { initialize } from '~/core';
 import { compilePages } from '~/core/routing';
-import { CompileOptions } from '~/config/types';
+import { BaseConfig, CompileOptions } from '~/config/types';
 import { scanDirectory } from '~/utils/fs';
 import { normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
@@ -13,6 +13,7 @@ import { normalizeViteAliases } from '~/compiler/vite-transform';
 
 import { createStaticHTML } from './builder/ssr';
 import { createStaticProps } from './builder/props';
+import { writeSeoFiles } from './builder/seo';
 
 function getFilesizeInBytes(filename: string) {
   return existsSync(filename) ? statSync(filename).size : undefined;
@@ -95,6 +96,7 @@ export interface SharedBuildState {
 export function sendaryBuild(
   compilerOptions: CompileOptions = {},
   sharedState: SharedBuildState = {},
+  baseConfig: BaseConfig = {},
 ): Plugin {
   let viteConfig: ResolvedConfig;
 
@@ -236,7 +238,7 @@ export function sendaryBuild(
       const manifestPath = join(outDir, '.vite/manifest.json');
       const manifest: Manifest = JSON.parse(readFileSync(manifestPath).toString());
 
-      await createStaticHTML(
+      const renderedRoutes = await createStaticHTML(
         ssrPages,
         viteConfig.build.outDir,
         vite,
@@ -246,8 +248,18 @@ export function sendaryBuild(
         {
           paramsCache,
           concurrency: compilerOptions.buildConcurrency,
+          base: viteConfig.base,
+          trailingSlash: baseConfig.trailingSlash,
         },
       );
+
+      await writeSeoFiles(outDir, renderedRoutes, {
+        site: baseConfig.site,
+        base: viteConfig.base,
+        trailingSlash: baseConfig.trailingSlash,
+        sitemap: baseConfig.sitemap,
+        robots: baseConfig.robots,
+      });
 
       await vite.close();
 

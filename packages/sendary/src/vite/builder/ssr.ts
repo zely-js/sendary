@@ -18,7 +18,9 @@ import { escapeJsonForHtml, normalizeRouteKey } from '~/utils/url';
 import { isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { resetIslandCounter } from '~/components/Island';
 import { runWithSSRContext, SSRRenderContext } from '~/ssr/context';
+import { TrailingSlashPolicy } from '~/config/types';
 import { SendaryErrorComponent, SendaryLayout, SendaryPage } from '../type';
+import { withBase } from './seo';
 
 import {
   getDefaultConcurrency,
@@ -36,6 +38,7 @@ interface SSRProps {
   staticManifest: Record<string, string | null>;
   path: string;
   scripts: string[];
+  base?: string;
 }
 
 export function parsePathname(url: string) {
@@ -97,9 +100,20 @@ function readStaticProps(
   return JSON.parse(readFileSync(file, 'utf-8'));
 }
 
-function getHtmlOutput(outdir: string, route: string, params: boolean) {
+function getHtmlOutput(
+  outdir: string,
+  route: string,
+  params: boolean,
+  trailingSlash: TrailingSlashPolicy = 'preserve',
+) {
   if (route === '/' || route === '') {
     return join(outdir, 'index.html');
+  }
+  if (trailingSlash === 'always') {
+    return join(outdir, route, 'index.html');
+  }
+  if (trailingSlash === 'never') {
+    return changeExtension(join(outdir, route), '.html');
   }
   return params
     ? changeExtension(join(outdir, route), '.html')
@@ -108,7 +122,17 @@ function getHtmlOutput(outdir: string, route: string, params: boolean) {
 
 export const serverRendering = (
   children: any,
-  { Layout, Layouts, props, template, cssFiles, staticManifest, path, scripts }: SSRProps,
+  {
+    Layout,
+    Layouts,
+    props,
+    template,
+    cssFiles,
+    staticManifest,
+    path,
+    scripts,
+    base,
+  }: SSRProps,
 ) => {
   resetIslandCounter();
   const ssrCtx: SSRRenderContext = {
@@ -132,7 +156,7 @@ export const serverRendering = (
   const insert: string[] = [];
 
   for (const cssChunk of cssFiles) {
-    insert.push(`<link rel="stylesheet" href="/${cssChunk}" />`);
+    insert.push(`<link rel="stylesheet" href="${withBase(base, cssChunk)}" />`);
   }
 
   for (const preloadFile of ssrCtx.preload) {
@@ -140,7 +164,7 @@ export const serverRendering = (
   }
 
   for (const script of scripts) {
-    insert.push(`<link rel="modulepreload" href="/${script}"></link>`);
+    insert.push(`<link rel="modulepreload" href="${withBase(base, script)}"></link>`);
   }
 
   const inlinePayload = {
@@ -154,7 +178,7 @@ export const serverRendering = (
   const currentPageData = staticManifest[normalizeRouteKey(path)];
   if (currentPageData) {
     insert.push(
-      `<link rel="preload" href="/data/${currentPageData}.json" as="fetch"></link>`,
+      `<link rel="preload" href="${withBase(base, `data/${currentPageData}.json`)}" as="fetch"></link>`,
     );
   }
 
@@ -168,7 +192,7 @@ export const serverRendering = (
         const pageKey = normalizeRouteKey(head.data);
         if (staticManifest[pageKey]) {
           insert.push(
-            `<link rel="preload" href="/data/${staticManifest[pageKey]}.json" as="fetch"></link>`,
+            `<link rel="preload" href="${withBase(base, `data/${staticManifest[pageKey]}.json`)}" as="fetch"></link>`,
           );
         } else {
           insert.push(`<!--${head.data}-->`);
@@ -203,8 +227,10 @@ export async function createStaticHTML(
   options?: {
     paramsCache?: Map<string, Record<string, string>[] | null>;
     concurrency?: number;
+    base?: string;
+    trailingSlash?: TrailingSlashPolicy;
   },
-) {
+): Promise<string[]> {
   const startTime = performance.now();
   const spinner = new Spinner();
   const concurrency = options?.concurrency ?? getDefaultConcurrency();
@@ -302,7 +328,12 @@ export async function createStaticHTML(
 
     for (const params of paramsList ?? [null]) {
       const route = replaceParamsInRoute(pageName, params ?? {});
-      const outStaticPage = getHtmlOutput(outdir, route, Boolean(paramsList));
+      const outStaticPage = getHtmlOutput(
+        outdir,
+        route,
+        Boolean(paramsList),
+        options?.trailingSlash,
+      );
 
       renderTasks.push({
         Client,
@@ -330,6 +361,7 @@ export async function createStaticHTML(
       staticManifest,
       path: task.route,
       scripts: task.scripts,
+      base: options?.base,
     };
 
     const html = serverRendering(task.Client, ssrProps);
@@ -345,6 +377,7 @@ export async function createStaticHTML(
     staticManifest,
     path: '.sendary/ssr:unknown',
     scripts: [],
+    base: options?.base,
   };
 
   await writeFile(join(outdir, '404.html'), serverRendering(ErrorComponent, errorProps));
@@ -352,4 +385,6 @@ export async function createStaticHTML(
   spinner.stop(
     `html files generated. (${((performance.now() - startTime) / 1000).toFixed(2)}s)`,
   );
+
+  return renderTasks.map((t) => t.route);
 }

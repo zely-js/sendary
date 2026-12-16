@@ -10,6 +10,26 @@ import { DefaultError } from './components/_error';
 
 const isServerSide = typeof window === 'undefined';
 
+function getBaseUrl(): string {
+  const raw = (import.meta as any).env?.BASE_URL || '/';
+  if (!raw || raw === '/' || raw === './') return '/';
+  const cleaned = raw.replace(/^\/+|\/+$/g, '');
+  return cleaned ? `/${cleaned}/` : '/';
+}
+
+function joinBase(path: string): string {
+  return `${getBaseUrl()}${path.replace(/^\/+/, '')}`;
+}
+
+function stripBase(pathname: string): string {
+  const base = getBaseUrl();
+  if (base === '/') return pathname;
+  const prefix = base.slice(0, -1);
+  if (pathname === prefix || pathname === base) return '/';
+  if (pathname.startsWith(base)) return pathname.slice(prefix.length);
+  return pathname;
+}
+
 let staticManifestCache: Record<string, string | null> | null = null;
 let staticManifestPromise: Promise<Record<string, string | null>> | null = null;
 
@@ -40,7 +60,7 @@ async function getStaticManifest(): Promise<Record<string, string | null>> {
   }
 
   if (!staticManifestPromise) {
-    staticManifestPromise = fetch('/data/manifest.json')
+    staticManifestPromise = fetch(joinBase('data/manifest.json'))
       .then((res) => (res.ok ? res.json() : {}))
       .then((data) => {
         staticManifestCache = data || {};
@@ -62,10 +82,12 @@ declare global {
 }
 
 export async function loadPageData(page: string): Promise<any> {
-  const key = normalizeRouteKey(page);
+  const key = normalizeRouteKey(stripBase(page));
 
   if (import.meta.env.DEV) {
-    const res = await fetch(`/.sendary/__page_data?page=${encodeURIComponent(key)}`);
+    const res = await fetch(
+      `${joinBase('.sendary/__page_data')}?page=${encodeURIComponent(key)}`,
+    );
     return await res.json();
   }
 
@@ -80,7 +102,7 @@ export async function loadPageData(page: string): Promise<any> {
     return { props: {}, status: 404 };
   }
 
-  const target = `/data/${id}.json`;
+  const target = joinBase(`data/${id}.json`);
 
   try {
     const res = await fetch(target);
@@ -364,7 +386,7 @@ export class Router {
 
   getHref(page: PageManifest): string | undefined {
     if (import.meta.env.DEV) {
-      return `/.sendary/${page.buildPath.replace(/\\/g, '/')}`;
+      return joinBase(`.sendary/${page.buildPath.replace(/\\/g, '/')}`);
     }
 
     const pageMap = window.__SENDARY_PAGEMAP__;
@@ -373,7 +395,7 @@ export class Router {
       if (
         isSamePathClient(removeExtension(pageMapKey), removeExtension(page.originalPath))
       ) {
-        return `/${pageMap[pageMapKey]}`;
+        return joinBase(pageMap[pageMapKey]);
       }
     }
   }
@@ -429,13 +451,15 @@ export class Router {
   }
 
   findPage(url: string) {
-    return findPageDev(normalizeRouteKey(url), this.routes);
+    return findPageDev(normalizeRouteKey(stripBase(url)), this.routes);
   }
 
   async goto(href: string) {
     this.hook.dispatchEvent(new Event('load:start'));
 
-    const key = normalizeRouteKey(new URL(href, window.location.origin).pathname);
+    const key = normalizeRouteKey(
+      stripBase(new URL(href, window.location.origin).pathname),
+    );
     const page = this.findPage(key);
 
     if (!page) {
