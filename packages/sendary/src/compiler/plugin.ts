@@ -97,7 +97,7 @@ export function assetPlugin(
     .map((ext) => ext.replace(/^\./, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|');
   const assetFilter = new RegExp(
-    `(\\.(${extPattern})(\\?.*)?$|\\?(raw|url|inline|worker|sharedworker|react)$)`,
+    `(\\.(${extPattern})(\\?.*)?$|\\?(raw|url|inline|worker|sharedworker|react|sendary-img)$)`,
     'i',
   );
 

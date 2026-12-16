@@ -24,6 +24,7 @@ import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/u
 import { findPage as findPageDev } from '~/utils/find';
 
 import { sendaryBuild, SharedBuildState } from './build';
+import { sendaryImagePlugin } from './image-plugin';
 import { isNotFoundResult, isRedirectResult, ServerModule } from './type';
 import { changeExtension, isSamePath, normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
@@ -545,6 +546,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         }
       },
     },
+    sendaryImagePlugin(),
     sendaryBuild(
       {
         ...options?.compileOptions,
