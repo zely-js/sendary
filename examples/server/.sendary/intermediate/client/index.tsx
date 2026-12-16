@@ -1,1 +1,0 @@
-export { default as _page } from "../../../pages/index.tsx";export const __sendary_page=true;

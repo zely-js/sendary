@@ -1,1 +1,0 @@
-export { default as _page } from "../../../../pages/users/[id].tsx";export const __sendary_page=true;
