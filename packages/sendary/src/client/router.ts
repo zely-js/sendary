@@ -138,20 +138,39 @@ function createHistoryStore() {
   let currentLocation = readWindowLocation();
   let popStateHandler: ((href: string) => void) | null = null;
   const listeners = new Set<() => void>();
+  let nextScrollKey = 1;
+
+  const ensureStateKey = (state: any) => {
+    if (state && typeof state === 'object' && state.__sendaryKey) {
+      return state;
+    }
+    return {
+      ...(state && typeof state === 'object' ? state : {}),
+      __sendaryKey: `k${nextScrollKey++}`,
+    };
+  };
 
   const notify = () => {
     for (const listener of listeners) listener();
   };
 
-  const commit = (url?: string) => {
-    currentLocation = url ?? readWindowLocation();
-    notify();
+  const commit = (url?: string, useViewTransition?: boolean) => {
+    const run = () => {
+      currentLocation = url ?? readWindowLocation();
+      notify();
+    };
+    const doc = typeof document !== 'undefined' ? (document as any) : null;
+    if (useViewTransition && doc && typeof doc.startViewTransition === 'function') {
+      doc.startViewTransition(run);
+    } else {
+      run();
+    }
   };
 
   const wrap = (method: 'pushState' | 'replaceState') => {
     const original = history[method];
-    return function (...args: Parameters<History['pushState']>) {
-      original.apply(history, args);
+    return function (state: any, title: string, url?: string | URL | null) {
+      original.call(history, ensureStateKey(state), title, url);
       commit();
     };
   };
@@ -175,19 +194,39 @@ function createHistoryStore() {
     getSnapshot() {
       return currentLocation;
     },
-    push(path: string) {
+    push(path: string, useViewTransition?: boolean) {
       if (path.startsWith('#')) {
         location.hash = path;
-        commit();
+        commit(undefined, useViewTransition);
+        return;
+      }
+
+      if (
+        useViewTransition &&
+        typeof (document as any)?.startViewTransition === 'function'
+      ) {
+        (document as any).startViewTransition(() => {
+          history.pushState({}, '', path);
+        });
         return;
       }
 
       history.pushState({}, '', path);
     },
-    replace(path: string) {
+    replace(path: string, useViewTransition?: boolean) {
       if (path.startsWith('#')) {
         location.hash = path;
-        commit();
+        commit(undefined, useViewTransition);
+        return;
+      }
+
+      if (
+        useViewTransition &&
+        typeof (document as any)?.startViewTransition === 'function'
+      ) {
+        (document as any).startViewTransition(() => {
+          history.replaceState({}, '', path);
+        });
         return;
       }
 
@@ -298,7 +337,13 @@ export class Router {
 
   hook: EventTarget;
 
+  viewTransitions = false;
+
   private navigationId = 0;
+
+  private scrollPositions = new Map<string, { x: number; y: number }>();
+
+  private lastNavigationType: 'push' | 'replace' | 'pop' = 'push';
 
   constructor(routes: PageManifest[]) {
     this.hook = new EventTarget();
@@ -312,26 +357,58 @@ export class Router {
     }
   }
 
-  async push(path: string): Promise<void> {
-    if (isServerSide) return;
-
-    if (path.startsWith('#')) {
-      historyStore.push(path);
-      return;
-    }
-
-    const navId = ++this.navigationId;
-    await this.goto(path);
-    if (navId !== this.navigationId) return;
-
-    historyStore.push(path);
+  private getCurrentHistoryKey(): string {
+    if (isServerSide) return 'initial';
+    const state = typeof history !== 'undefined' ? (history as any).state : null;
+    return (
+      state?.__sendaryKey || `url:${window.location.pathname}${window.location.search}`
+    );
   }
 
-  async replace(path: string): Promise<void> {
+  saveScrollPosition() {
+    if (isServerSide) return;
+    const key = this.getCurrentHistoryKey();
+    this.scrollPositions.set(key, {
+      x: typeof window.scrollX === 'number' ? window.scrollX : 0,
+      y: typeof window.scrollY === 'number' ? window.scrollY : 0,
+    });
+  }
+
+  restoreScrollPosition(hash?: string, rootElement?: HTMLElement | null) {
     if (isServerSide) return;
 
+    if (this.lastNavigationType === 'pop') {
+      const saved = this.scrollPositions.get(this.getCurrentHistoryKey());
+      if (saved) {
+        window.scrollTo?.({ left: saved.x, top: saved.y, behavior: 'instant' });
+        return;
+      }
+    }
+
+    const activeHash = hash ?? window.location.hash;
+    if (activeHash && activeHash.startsWith('#')) {
+      const target = document.getElementById?.(activeHash.slice(1));
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView();
+        return;
+      }
+    }
+
+    window.scrollTo?.({ top: 0, left: 0, behavior: 'instant' });
+    if (rootElement && typeof rootElement.scrollTo === 'function') {
+      rootElement.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }
+
+  async push(path: string, options?: { viewTransition?: boolean }): Promise<void> {
+    if (isServerSide) return;
+
+    const useVT = options?.viewTransition ?? this.viewTransitions;
+    this.saveScrollPosition();
+    this.lastNavigationType = 'push';
+
     if (path.startsWith('#')) {
-      historyStore.replace(path);
+      historyStore.push(path, useVT);
       return;
     }
 
@@ -339,12 +416,31 @@ export class Router {
     await this.goto(path);
     if (navId !== this.navigationId) return;
 
-    historyStore.replace(path);
+    historyStore.push(path, useVT);
+  }
+
+  async replace(path: string, options?: { viewTransition?: boolean }): Promise<void> {
+    if (isServerSide) return;
+
+    const useVT = options?.viewTransition ?? this.viewTransitions;
+    this.lastNavigationType = 'replace';
+
+    if (path.startsWith('#')) {
+      historyStore.replace(path, useVT);
+      return;
+    }
+
+    const navId = ++this.navigationId;
+    await this.goto(path);
+    if (navId !== this.navigationId) return;
+
+    historyStore.replace(path, useVT);
   }
 
   async handlePopState(href: string): Promise<void> {
     if (isServerSide) return;
 
+    this.lastNavigationType = 'pop';
     const navId = ++this.navigationId;
     try {
       await this.goto(href);
@@ -353,7 +449,7 @@ export class Router {
     }
     if (navId !== this.navigationId) return;
 
-    historyStore.commit();
+    historyStore.commit(undefined, this.viewTransitions);
   }
 
   private fetchPageDataDeduped(key: string): Promise<any> {

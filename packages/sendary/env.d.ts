@@ -151,12 +151,23 @@ declare module '$sendary-router' {
     /**
      * Load the target route and push a new history entry.
      */
-    push(path: string): Promise<void>;
+    push(path: string, options?: { viewTransition?: boolean }): Promise<void>;
 
     /**
      * Load the target route and replace the current history entry.
      */
-    replace(path: string): Promise<void>;
+    replace(path: string, options?: { viewTransition?: boolean }): Promise<void>;
+
+    /**
+     * Enable View Transitions API wrapping for route commits.
+     */
+    viewTransitions?: boolean;
+
+    /**
+     * Save or restore scroll position for history entries.
+     */
+    saveScrollPosition?(): void;
+    restoreScrollPosition?(hash?: string, rootElement?: HTMLElement | null): void;
 
     /**
      * Fetch and cache static data for a URL.

@@ -121,10 +121,18 @@ describe('client router navigation (IMP-02)', () => {
 
     expect(router.modules['/about.tsx']).toBeDefined();
     expect(order.indexOf('load-module')).toBeLessThan(order.indexOf('pushState'));
-    expect(pushStateSpy).toHaveBeenCalledWith({}, '', '/about');
+    expect(pushStateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ __sendaryKey: expect.any(String) }),
+      '',
+      '/about',
+    );
 
     await router.replace('/about?tab=1');
-    expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/about?tab=1');
+    expect(replaceStateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ __sendaryKey: expect.any(String) }),
+      '',
+      '/about?tab=1',
+    );
   });
 
   it('cancels stale in-flight navigation when a newer push starts', async () => {
@@ -176,7 +184,11 @@ describe('client router navigation (IMP-02)', () => {
     // Stale /slow navigation must not overwrite /fast
     expect(currentPath).toBe('/fast');
     expect(pushStateSpy).toHaveBeenCalledTimes(1);
-    expect(pushStateSpy).toHaveBeenCalledWith({}, '', '/fast');
+    expect(pushStateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ __sendaryKey: expect.any(String) }),
+      '',
+      '/fast',
+    );
   });
 
   it('loads target route on popstate before committing the new location', async () => {
@@ -242,5 +254,47 @@ describe('client router navigation (IMP-02)', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(router.data.get('/dedupe')).toEqual({ props: { ok: true }, status: 200 });
+  });
+
+  it('restores scroll position on popstate and invokes View Transitions API when enabled (FEAT-10)', async () => {
+    const scrollToSpy = vi.fn();
+    const startViewTransitionSpy = vi.fn((cb: () => void) => cb());
+    const scrollIntoViewSpy = vi.fn();
+
+    (global as any).window.scrollX = 0;
+    (global as any).window.scrollY = 420;
+    (global as any).window.scrollTo = scrollToSpy;
+    (global as any).document.startViewTransition = startViewTransitionSpy;
+    (global as any).document.getElementById = (id: string) =>
+      id === 'section-2' ? { scrollIntoView: scrollIntoViewSpy } : null;
+
+    mockManifest.push({
+      path: '/next.tsx',
+      originalPath: '/next.tsx',
+      regexp: /^\/next$/,
+      params: [],
+      buildPath: 'client/next.js',
+      buildServerPath: 'server/next.mjs',
+    });
+    mockPages['/next.tsx'] = async () => ({ _page: () => null });
+    (global as any).fetch = vi.fn().mockResolvedValue({
+      json: async () => ({ props: {}, status: 200 }),
+    });
+
+    const { router } = await import('../router');
+
+    // Push with viewTransition enabled saves scrollY=420 for '/'
+    await router.push('/next', { viewTransition: true });
+    expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
+
+    // Hash scroll target works
+    router.restoreScrollPosition('#section-2');
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+
+    // Simulate popstate back to '/'
+    currentPath = '/';
+    await router.handlePopState('http://localhost:3000/');
+    router.restoreScrollPosition('');
+    expect(scrollToSpy).toHaveBeenCalledWith({ left: 0, top: 420, behavior: 'instant' });
   });
 });

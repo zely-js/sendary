@@ -23,8 +23,7 @@ function App() {
       isFirstRender.current = false;
       return;
     }
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    if (rootElement) rootElement.scrollTo({ top: 0, behavior: 'instant' });
+    router.restoreScrollPosition?.(window.location.hash, rootElement);
   }, [location, search]);
 
   const createError = (props: any) =>
