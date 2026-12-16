@@ -66,7 +66,11 @@ export default function Home({ props }: { props: { greeting: string } }) {
 
     await writeFile(
       join(fixtureDir, 'pages', 'post', '[id].tsx'),
-      `export function getStaticParams() {
+      `import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export function getStaticParams() {
+  appendFileSync(join(process.cwd(), 'params-calls.log'), '1\\n');
   return [{ id: 'hello-world' }];
 }
 
@@ -116,6 +120,13 @@ export default function Post({ props }: { props: { slug: string } }) {
     const postHtml = readFileSync(join(outDir, 'post', 'hello-world.html'), 'utf-8');
     expect(postHtml).toContain('Post:');
     expect(postHtml).toContain('hello-world');
+
+    // PERF-01: getStaticParams should only be invoked once per dynamic page during build
+    const paramsCalls = readFileSync(join(dir, 'params-calls.log'), 'utf-8')
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+    expect(paramsCalls).toHaveLength(1);
   }, 30000);
 
   it('serves static props via /.sendary/__page_data in dev server', async () => {

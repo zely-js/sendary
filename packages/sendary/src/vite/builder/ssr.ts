@@ -1,5 +1,6 @@
-import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, dirname, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 
@@ -17,9 +18,12 @@ import { normalizeRouteKey } from '~/utils/url';
 import { resetIslandCounter } from '~/components/Island';
 import { SendaryErrorComponent, SendaryLayout, SendaryPage } from '../type';
 
-import { getStaticParams, replaceParamsInRoute } from './shared';
-
-const fileRegexp = /^[^/\\]+[\\/]/;
+import {
+  getDefaultConcurrency,
+  getStaticParams,
+  replaceParamsInRoute,
+  runWithConcurrency,
+} from './shared';
 
 interface SSRProps {
   Layout: any;
@@ -180,9 +184,14 @@ export async function createStaticHTML(
   template: string,
   manifest: Manifest,
   staticManifest: Record<string, string | null>,
+  options?: {
+    paramsCache?: Map<string, Record<string, string>[] | null>;
+    concurrency?: number;
+  },
 ) {
   const startTime = performance.now();
   const spinner = new Spinner();
+  const concurrency = options?.concurrency ?? getDefaultConcurrency();
 
   spinner.message = 'Generating html files...';
   spinner.start();
@@ -201,11 +210,10 @@ export async function createStaticHTML(
     return (await vite.ssrLoadModule(path))._page;
   };
 
-  const ErrorComponent = await getError();
-  const Layout = await getLayout();
+  const [ErrorComponent, Layout] = await Promise.all([getError(), getLayout()]);
 
   const layoutCompiledFile = pages['[layout]']
-    ? `.sendary/${pages['[layout]'].client.replace(fileRegexp, '')}`.replace(/\\/g, '/')
+    ? relative(process.cwd(), pages['[layout]'].client).replace(/\\/g, '/')
     : null;
   const layoutCss = layoutCompiledFile
     ? collectCssFiles(manifest, layoutCompiledFile)
@@ -214,26 +222,38 @@ export async function createStaticHTML(
     ? manifest[layoutCompiledFile]?.file
     : undefined;
 
-  mkdirSync(join(outdir, 'data'), { recursive: true });
-  writeFileSync(join(outdir, 'data', '_empty.json'), '{}');
+  await mkdir(join(outdir, 'data'), { recursive: true });
+  await writeFile(join(outdir, 'data', '_empty.json'), '{}');
+
+  const renderTasks: Array<{
+    Client: SendaryPage;
+    route: string;
+    outStaticPage: string;
+    params: Record<string, string>;
+    cssFiles: string[];
+    scripts: string[];
+  }> = [];
 
   for (const pageName in pages) {
     const page = pages[pageName];
-    const data = await import(pathToFileURL(page.server).href);
-    const paramsList = await getStaticParams(
-      pageName,
-      data,
-      'An error occurred while generating HTML file. - Static params function must return array.',
-    );
+    let paramsList: Record<string, string>[] | null;
+
+    if (options?.paramsCache?.has(pageName)) {
+      paramsList = options.paramsCache.get(pageName) ?? null;
+    } else {
+      const data = await import(pathToFileURL(page.server).href);
+      paramsList = await getStaticParams(
+        pageName,
+        data,
+        'An error occurred while generating HTML file. - Static params function must return array.',
+      );
+    }
 
     if (!paramsList && pageName.startsWith('[') && pageName.endsWith(']')) {
       continue;
     }
 
-    const compiledFile = `.sendary/${page.client.replace(fileRegexp, '')}`.replace(
-      /\\/g,
-      '/',
-    );
+    const compiledFile = relative(process.cwd(), page.client).replace(/\\/g, '/');
     const cssFiles = collectCssFiles(manifest, compiledFile);
     const scripts = collectJavaScriptFiles(manifest, compiledFile);
     const Client = await getClientComponent(page.client);
@@ -242,25 +262,37 @@ export async function createStaticHTML(
       const route = replaceParamsInRoute(pageName, params ?? {});
       const outStaticPage = getHtmlOutput(outdir, route, Boolean(paramsList));
 
-      spinner.message = `Generating html files... - ${route}`;
-
-      const ssrProps: SSRProps = {
-        Layout,
-        props: {
-          props: readStaticProps(outdir, staticManifest, route),
-          params: params ?? {},
-        },
-        template,
+      renderTasks.push({
+        Client,
+        route,
+        outStaticPage,
+        params: params ?? {},
         cssFiles: getUniqueArray([...cssFiles, ...layoutCss]),
-        staticManifest,
-        path: route,
         scripts: getUniqueArray([layoutScript, ...scripts].filter(Boolean)),
-      };
-
-      mkdirSync(dirname(outStaticPage), { recursive: true });
-      writeFileSync(outStaticPage, serverRendering(Client, ssrProps));
+      });
     }
   }
+
+  await runWithConcurrency(renderTasks, concurrency, async (task) => {
+    spinner.message = `Generating html files... - ${task.route}`;
+
+    const ssrProps: SSRProps = {
+      Layout,
+      props: {
+        props: readStaticProps(outdir, staticManifest, task.route),
+        params: task.params,
+      },
+      template,
+      cssFiles: task.cssFiles,
+      staticManifest,
+      path: task.route,
+      scripts: task.scripts,
+    };
+
+    const html = serverRendering(task.Client, ssrProps);
+    await mkdir(dirname(task.outStaticPage), { recursive: true });
+    await writeFile(task.outStaticPage, html);
+  });
 
   const errorProps: SSRProps = {
     Layout,
@@ -272,7 +304,7 @@ export async function createStaticHTML(
     scripts: [],
   };
 
-  writeFileSync(join(outdir, '404.html'), serverRendering(ErrorComponent, errorProps));
+  await writeFile(join(outdir, '404.html'), serverRendering(ErrorComponent, errorProps));
 
   spinner.stop(
     `html files generated. (${((performance.now() - startTime) / 1000).toFixed(2)}s)`,

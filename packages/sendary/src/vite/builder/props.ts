@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
@@ -9,7 +9,12 @@ import { randomString16 } from '~/utils/random';
 import { Spinner } from '~/utils/spinner';
 import { normalizeRouteKey } from '~/utils/url';
 
-import { getStaticParams, replaceParamsInRoute } from './shared';
+import {
+  getDefaultConcurrency,
+  getStaticParams,
+  replaceParamsInRoute,
+  runWithConcurrency,
+} from './shared';
 
 /**
  * Runs `getStaticParams` and `getStaticProps` for every page and writes the result to `data/`.
@@ -18,16 +23,28 @@ import { getStaticParams, replaceParamsInRoute } from './shared';
 export async function createStaticProps(
   pages: Awaited<ReturnType<typeof compilePages>>,
   outdir: string,
+  options?: {
+    paramsCache?: Map<string, Record<string, string>[] | null>;
+    concurrency?: number;
+  },
 ) {
   const startTime = performance.now();
   const staticManifest: Record<string, string | null> = {};
+  const concurrency = options?.concurrency ?? getDefaultConcurrency();
 
   const spinner = new Spinner();
 
   spinner.message = 'Generating static data';
   spinner.start();
 
-  for (const pageName in pages) {
+  const pageNames = Object.keys(pages);
+  const tasks: Array<{
+    pageName: string;
+    data: Record<string, any>;
+    params: Record<string, string> | null;
+  }> = [];
+
+  for (const pageName of pageNames) {
     spinner.message = `Generating static data - collecting pages (${pageName})`;
 
     const page = pages[pageName];
@@ -38,35 +55,40 @@ export async function createStaticProps(
       data,
       'An error occurred while building the page. - Static params function must return array.',
     );
+    options?.paramsCache?.set(pageName, paramsList);
 
     for (const params of paramsList ?? [null]) {
-      const originalURL = replaceParamsInRoute(pageName, params ?? {});
-      const routeKey =
-        pageName === '[layout]' || pageName === '[error]'
-          ? pageName
-          : normalizeRouteKey(originalURL);
-
-      spinner.message = `Generating static data - ${originalURL}`;
-
-      if (!data[PAGE_STATIC_DATA_FUNCTION]) {
-        staticManifest[routeKey] = null;
-        continue;
-      }
-
-      const random = randomString16();
-      const outStaticPage = join(outdir, 'data', `${random}.json`);
-
-      mkdirSync(dirname(outStaticPage), { recursive: true });
-
-      staticManifest[routeKey] = random;
-
-      const staticProps = params
-        ? await data[PAGE_STATIC_DATA_FUNCTION]({ params })
-        : await data[PAGE_STATIC_DATA_FUNCTION]();
-
-      writeFileSync(outStaticPage, JSON.stringify(staticProps));
+      tasks.push({ pageName, data, params });
     }
   }
+
+  await runWithConcurrency(tasks, concurrency, async ({ pageName, data, params }) => {
+    const originalURL = replaceParamsInRoute(pageName, params ?? {});
+    const routeKey =
+      pageName === '[layout]' || pageName === '[error]'
+        ? pageName
+        : normalizeRouteKey(originalURL);
+
+    spinner.message = `Generating static data - ${originalURL}`;
+
+    if (!data[PAGE_STATIC_DATA_FUNCTION]) {
+      staticManifest[routeKey] = null;
+      return;
+    }
+
+    const random = randomString16();
+    const outStaticPage = join(outdir, 'data', `${random}.json`);
+
+    await mkdir(dirname(outStaticPage), { recursive: true });
+
+    staticManifest[routeKey] = random;
+
+    const staticProps = params
+      ? await data[PAGE_STATIC_DATA_FUNCTION]({ params })
+      : await data[PAGE_STATIC_DATA_FUNCTION]();
+
+    await writeFile(outStaticPage, JSON.stringify(staticProps));
+  });
 
   spinner.stop(
     `Static props generated. (${((performance.now() - startTime) / 1000).toFixed(2)}s)`,

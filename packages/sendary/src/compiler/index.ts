@@ -87,7 +87,7 @@ export async function compilePageBatch(
           ),
           outdir: outdirectory,
           packages: 'external',
-          sourcemap: 'inline',
+          sourcemap: options.sourcemap === false ? false : 'inline',
           format: 'esm',
           platform: 'browser',
           treeShaking: true,
@@ -138,29 +138,35 @@ export async function compilePageBatch(
   const clientOutputs = clientResult?.metafile?.outputs ?? {};
   const serverOutputs = serverResult?.metafile?.outputs ?? {};
 
+  const clientOutputMap = new Map<string, (typeof clientOutputs)[string]>();
+  for (const [outKey, outMeta] of Object.entries(clientOutputs)) {
+    clientOutputMap.set(normalizePath(resolve(cwd, outKey)), outMeta);
+  }
+
+  const serverOutputMap = new Map<string, (typeof serverOutputs)[string]>();
+  for (const [outKey, outMeta] of Object.entries(serverOutputs)) {
+    serverOutputMap.set(normalizePath(resolve(cwd, outKey)), outMeta);
+  }
+
   for (const page of pages) {
     const dependencies = new Set<string>();
 
-    const targetClient = normalizePath(page.outfiles.client);
-    for (const [outKey, outMeta] of Object.entries(clientOutputs)) {
-      if (normalizePath(resolve(cwd, outKey)) === targetClient) {
-        for (const inKey of Object.keys(outMeta.inputs)) {
-          const resolved = resolve(cwd, inKey);
-          if (!resolved.includes('.sendary')) {
-            dependencies.add(resolved);
-          }
+    const clientMeta = clientOutputMap.get(normalizePath(page.outfiles.client));
+    if (clientMeta) {
+      for (const inKey of Object.keys(clientMeta.inputs)) {
+        const resolved = resolve(cwd, inKey);
+        if (!resolved.includes('.sendary')) {
+          dependencies.add(resolved);
         }
       }
     }
 
-    const targetServer = normalizePath(page.outfiles.server);
-    for (const [outKey, outMeta] of Object.entries(serverOutputs)) {
-      if (normalizePath(resolve(cwd, outKey)) === targetServer) {
-        for (const inKey of Object.keys(outMeta.inputs)) {
-          const resolved = resolve(cwd, inKey);
-          if (!resolved.includes('.sendary')) {
-            dependencies.add(resolved);
-          }
+    const serverMeta = serverOutputMap.get(normalizePath(page.outfiles.server));
+    if (serverMeta) {
+      for (const inKey of Object.keys(serverMeta.inputs)) {
+        const resolved = resolve(cwd, inKey);
+        if (!resolved.includes('.sendary')) {
+          dependencies.add(resolved);
         }
       }
     }

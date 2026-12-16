@@ -170,7 +170,7 @@ describe('config hooks with omitted config.build (IMP-01)', () => {
       });
 
       expect(mainConfig.resolve.alias['$sendary-pages']).toBe(
-        join('dist', 'manifest.js'),
+        join(process.cwd(), '.sendary', 'manifest.js'),
       );
 
       const buildPlugin = sendaryBuild();

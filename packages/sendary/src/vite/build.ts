@@ -84,10 +84,19 @@ export function createBuildSummary(
   ].join('\n');
 }
 
-export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
+export interface SharedBuildState {
+  pages?: Awaited<ReturnType<typeof compilePages>>;
+  isBuildInternalServer?: boolean;
+}
+
+export function sendaryBuild(
+  compilerOptions: CompileOptions = {},
+  sharedState: SharedBuildState = {},
+): Plugin {
   let viteConfig: ResolvedConfig;
 
   const pageMap: Record<string, string> = {};
+  const paramsCache = new Map<string, Record<string, string>[] | null>();
 
   let pages: Awaited<ReturnType<typeof compilePages>>;
   let vite: ViteDevServer;
@@ -136,13 +145,15 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
 
     async config(config) {
       config.build ??= {};
-      const outDir = config.build.outDir || 'dist';
+      const compileOutDir = compilerOptions.outdir ?? join(process.cwd(), '.sendary');
 
       pages = await compilePages({
         ...compilerOptions,
-        outdir: outDir,
+        sourcemap: compilerOptions.sourcemap ?? false,
+        outdir: compileOutDir,
       });
-      initialize(outDir, pages);
+      sharedState.pages = pages;
+      initialize(compileOutDir, pages);
 
       config.build.rollupOptions ??= {};
       config.build.rollupOptions.input ??= {};
@@ -150,18 +161,23 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
       config.build.manifest = true;
       config.build.rollupOptions.input['index.html'] = 'index.html';
 
-      vite = await createServer({
-        ...config,
-        resolve: config.resolve
-          ? {
-              ...config.resolve,
-              alias: Array.isArray(config.resolve.alias)
-                ? [...config.resolve.alias]
-                : { ...config.resolve.alias },
-            }
-          : undefined,
-        server: { middlewareMode: true, hmr: false },
-      });
+      sharedState.isBuildInternalServer = true;
+      try {
+        vite = await createServer({
+          ...config,
+          resolve: config.resolve
+            ? {
+                ...config.resolve,
+                alias: Array.isArray(config.resolve.alias)
+                  ? [...config.resolve.alias]
+                  : { ...config.resolve.alias },
+              }
+            : undefined,
+          server: { middlewareMode: true, hmr: false },
+        });
+      } finally {
+        sharedState.isBuildInternalServer = false;
+      }
     },
 
     async configResolved(config) {
@@ -169,35 +185,60 @@ export function sendaryBuild(compilerOptions: CompileOptions = {}): Plugin {
     },
 
     async generateBundle(options, bundle) {
-      pages = await compilePages({ ...compilerOptions, outdir: viteConfig.build.outDir });
-      initialize(viteConfig.build.outDir, pages);
+      const compileOutDir = compilerOptions.outdir ?? join(process.cwd(), '.sendary');
+      if (!pages) {
+        pages = await compilePages({
+          ...compilerOptions,
+          sourcemap: compilerOptions.sourcemap ?? false,
+          outdir: compileOutDir,
+        });
+        sharedState.pages = pages;
+      }
 
-      staticManifest = await createStaticProps(pages, viteConfig.build.outDir);
+      staticManifest = await createStaticProps(pages, viteConfig.build.outDir, {
+        paramsCache,
+        concurrency: compilerOptions.buildConcurrency,
+      });
       generatePageMap(bundle);
     },
 
     async writeBundle() {
       const { outDir } = viteConfig.build;
+      const compileOutDir = compilerOptions.outdir ?? join(process.cwd(), '.sendary');
       const indexHTML = injectPageMap(
         readFileSync(join(outDir, 'index.html')).toString(),
       );
 
-      pages = await compilePages(
-        { ...compilerOptions, outdir: viteConfig.build.outDir },
+      // Recompile client modules with asset imports ignored for Node SSR evaluation
+      const ssrPages = await compilePages(
+        {
+          ...compilerOptions,
+          sourcemap: false,
+          outdir: compileOutDir,
+        },
         true,
         'client',
       );
+      for (const key of Object.keys(ssrPages)) {
+        if (pages[key]?.server) {
+          ssrPages[key].server = pages[key].server;
+        }
+      }
 
       const manifestPath = join(outDir, '.vite/manifest.json');
       const manifest: Manifest = JSON.parse(readFileSync(manifestPath).toString());
 
       await createStaticHTML(
-        pages,
+        ssrPages,
         viteConfig.build.outDir,
         vite,
         indexHTML,
         manifest,
         staticManifest,
+        {
+          paramsCache,
+          concurrency: compilerOptions.buildConcurrency,
+        },
       );
 
       await vite.close();

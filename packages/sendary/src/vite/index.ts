@@ -20,7 +20,7 @@ import { encodeJSON, normalizeRouteKey } from '~/utils/url';
 import { convertToRegex } from '~/utils/urlPath';
 import { findPage as findPageDev } from '~/utils/find';
 
-import { sendaryBuild } from './build';
+import { sendaryBuild, SharedBuildState } from './build';
 import { ServerModule } from './type';
 import { changeExtension, isSamePath, normalizePath } from '~/utils/path';
 import { debug } from '~/logger';
@@ -46,6 +46,7 @@ function resolveRuntimeFile(filename: string): string {
  */
 export function sendary(options?: BaseConfig): Plugin[] {
   const dist = options?.compileOptions?.outdir ?? join(process.cwd(), '.sendary');
+  const sharedState: SharedBuildState = {};
   const _manifest_object: PageManifest[] = [];
   const _server_props = new Map<string, any>();
 
@@ -112,10 +113,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
         config.resolve ??= {};
         config.resolve.alias ??= {};
-        config.resolve.alias['$sendary-pages'] = join(
-          env.command === 'serve' ? dist : config.build?.outDir || 'dist',
-          'manifest.js',
-        );
+        config.resolve.alias['$sendary-pages'] = join(dist, 'manifest.js');
       },
 
       configResolved(config) {
@@ -239,11 +237,21 @@ export function sendary(options?: BaseConfig): Plugin[] {
       },
 
       async buildStart() {
+        if (sharedState.pages) {
+          _pages = sharedState.pages;
+          return;
+        }
         _pages = await compilePages(options?.compileOptions);
       },
 
       async configureServer(server) {
         server.watcher.unwatch(dist);
+
+        if (sharedState.isBuildInternalServer && sharedState.pages) {
+          _pages = sharedState.pages;
+          initialize(options?.compileOptions?.outdir, _pages);
+          return;
+        }
 
         _pages = await compilePages(options?.compileOptions);
         generateManifest(_pages, true);
@@ -359,6 +367,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
         }
       },
     },
-    sendaryBuild(options?.compileOptions || {}),
+    sendaryBuild(options?.compileOptions || {}, sharedState),
   ];
 }

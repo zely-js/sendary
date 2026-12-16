@@ -27,4 +27,12 @@ export interface CompileOptions {
    * Extra file extensions handled as assets.
    */
   assetsExtensions?: string[];
+  /**
+   * Emit inline sourcemaps during page compilation. Defaults to true in dev, false in build.
+   */
+  sourcemap?: boolean;
+  /**
+   * Maximum concurrency for static props and HTML generation.
+   */
+  buildConcurrency?: number;
 }

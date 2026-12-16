@@ -1,4 +1,30 @@
+import { availableParallelism, cpus } from 'node:os';
 import { PAGE_STATIC_PARAMS_FUNCTION } from '~/compiler/constants';
+
+export function getDefaultConcurrency(): number {
+  if (typeof availableParallelism === 'function') {
+    return Math.max(1, availableParallelism());
+  }
+  return Math.max(1, cpus().length || 4);
+}
+
+export async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  const limit = Math.max(1, Math.min(concurrency, items.length || 1));
+  let index = 0;
+
+  const workers = Array.from({ length: limit }, async () => {
+    while (index < items.length) {
+      const current = index++;
+      await worker(items[current]);
+    }
+  });
+
+  await Promise.all(workers);
+}
 
 export function replaceParamsInRoute(
   route: string,
