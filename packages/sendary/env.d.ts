@@ -1,5 +1,11 @@
 /* eslint-disable @typescript-eslint/no-misused-new */
 
+interface SendaryRouteRegistry {}
+
+type SendaryRegisteredRoute = keyof SendaryRouteRegistry extends never
+  ? string
+  : keyof SendaryRouteRegistry | (string & {});
+
 // $sendary-manifest module is page map for internal core routing.
 declare module '$sendary-manifest' {
   export interface PageManifest {
@@ -63,13 +69,15 @@ declare module '$sendary-router' {
 
   export function useRouter(): {
     location: string;
-    push: (path: string) => Promise<void> | void;
-    replace: (path: string) => Promise<void> | void;
+    push: (path: SendaryRegisteredRoute) => Promise<void> | void;
+    replace: (path: SendaryRegisteredRoute) => Promise<void> | void;
   };
 
-  export function useParams(): {
-    [key: string]: string;
-  };
+  export function useParams<
+    T extends keyof SendaryRouteRegistry = never,
+  >(): [T] extends [never]
+    ? { [key: string]: string | string[] }
+    : SendaryRouteRegistry[T];
 
   /**
    * Returns `url.pathname`.

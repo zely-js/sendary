@@ -10,6 +10,7 @@ import type { PageManifest } from '$sendary-manifest';
 import { BaseConfig } from '~/config/types';
 import { initialize, writePagesModule } from '~/core';
 import { invalidateIndexHtmlCache } from '~/core/index.html';
+import { writeRoutesDts } from '~/core/routes-dts';
 import { compilePages } from '~/core/routing';
 import { compilePageBatch } from '~/compiler';
 import { matchUrlToRoute } from '~/utils/params';
@@ -139,6 +140,12 @@ export function sendary(options?: BaseConfig): Plugin[] {
     }
 
     _manifest = `export const PAGES_MANIFEST = [\n  ${manifest.join(',\n  ')}\n]`;
+
+    try {
+      writeRoutesDts(dist, allKeys);
+    } catch {
+      // Non-fatal if dist is read-only or unavailable
+    }
 
     return _manifest;
   }
