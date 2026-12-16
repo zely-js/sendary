@@ -33,6 +33,7 @@
     },
     "./components": {
       "types": "./dist/components.d.ts",
+      "browser": "./dist/components.browser.mjs",
       "require": "./dist/components.js",
       "import": "./dist/components.mjs"
     },
@@ -58,6 +59,7 @@
     },
     "./Island": {
       "types": "./dist/Island.d.ts",
+      "browser": "./dist/Island.browser.mjs",
       "require": "./dist/Island.js",
       "import": "./dist/Island.mjs"
     },
