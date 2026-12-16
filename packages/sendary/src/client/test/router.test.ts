@@ -298,3 +298,48 @@ describe('client router navigation (IMP-02)', () => {
     expect(scrollToSpy).toHaveBeenCalledWith({ left: 0, top: 420, behavior: 'instant' });
   });
 });
+
+describe('client router SSR context fallback', () => {
+  afterEach(() => {
+    vi.resetModules();
+    delete (globalThis as any).__SENDARY_GET_SSR_CONTEXT__;
+    delete (globalThis as any).__SENDARY_SSR_DATA__;
+  });
+
+  it('reads pathname and params from AsyncLocalStorage SSR context during SSR', async () => {
+    vi.resetModules();
+    const prevWindow = (globalThis as any).window;
+    delete (globalThis as any).window;
+
+    try {
+      const React = await import('react');
+      const { renderToString } = await import('react-dom/server');
+      const { runWithSSRContext } = await import('~/ssr/context');
+      const { usePathname, useParams } = await import('../router');
+
+      function Probe() {
+        const pathname = usePathname();
+        const params = useParams();
+        return React.createElement(
+          'div',
+          null,
+          `${pathname}|${params.category}/${params.slug}`,
+        );
+      }
+
+      const html = runWithSSRContext(
+        {
+          pathname: '/docs/why-sendary',
+          params: { category: 'docs', slug: 'why-sendary' },
+          preload: [],
+          head: [],
+        },
+        () => renderToString(React.createElement(Probe)),
+      );
+
+      expect(html).toContain('/docs/why-sendary|docs/why-sendary');
+    } finally {
+      (globalThis as any).window = prevWindow;
+    }
+  });
+});

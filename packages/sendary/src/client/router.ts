@@ -10,6 +10,14 @@ import { DefaultError } from './components/_error';
 
 const isServerSide = typeof window === 'undefined';
 
+function getSSRData(): { pathname?: string; params?: Record<string, any> } | undefined {
+  const getCtx = (globalThis as any).__SENDARY_GET_SSR_CONTEXT__;
+  return (
+    (typeof getCtx === 'function' ? getCtx() : undefined) ??
+    globalThis.__SENDARY_SSR_DATA__
+  );
+}
+
 function getBaseUrl(): string {
   const raw = (import.meta as any).env?.BASE_URL || '/';
   if (!raw || raw === '/' || raw === './') return '/';
@@ -126,7 +134,7 @@ function createHistoryStore() {
         return () => {};
       },
       getSnapshot() {
-        return globalThis.__SENDARY_SSR_DATA__.pathname;
+        return getSSRData()?.pathname ?? '/.sendary/ssr:unknown';
       },
       push() {},
       replace() {},
@@ -245,7 +253,7 @@ const getSSRPathname = () => {
   if (!isServerSide) {
     return window.location.pathname;
   }
-  return globalThis?.__SENDARY_SSR_DATA__?.pathname ?? undefined;
+  return getSSRData()?.pathname ?? undefined;
 };
 
 function useLocationSelector<T>(selector: (url: string) => T) {
@@ -294,7 +302,7 @@ export function useRouter() {
 
 export function useParams() {
   if (isServerSide) {
-    return globalThis.__SENDARY_SSR_DATA__.params || {};
+    return getSSRData()?.params || {};
   }
 
   const location = usePathname();
