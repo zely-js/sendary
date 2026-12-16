@@ -24,6 +24,15 @@ describe('sendary Vite E2E integration (QUAL-02)', () => {
     await mkdir(join(fixtureDir, 'pages', 'post'), { recursive: true });
     await mkdir(join(fixtureDir, 'pages', 'docs'), { recursive: true });
     await mkdir(join(fixtureDir, 'pages', '(marketing)'), { recursive: true });
+    await mkdir(join(fixtureDir, 'components'), { recursive: true });
+
+    await writeFile(
+      join(fixtureDir, 'components', 'Badge.tsx'),
+      `export function Badge({ label }: { label: string }) {
+  return <span data-badge="true">{label}</span>;
+}
+`,
+    );
 
     await writeFile(
       join(fixtureDir, 'pages', 'docs', '[...slug].tsx'),
@@ -100,8 +109,10 @@ export default function Home({ props }: { props: { greeting: string } }) {
 
     await writeFile(
       join(fixtureDir, 'pages', 'about.tsx'),
-      `export default function About() {
-  return <section>About Page</section>;
+      `import { Badge } from '@components/Badge.tsx';
+
+export default function About() {
+  return <section>About Page <Badge label="Aliased" /></section>;
 }
 `,
     );
@@ -137,6 +148,11 @@ export default function Post({ props }: { props: { slug: string } }) {
       configFile: false,
       root: dir,
       logLevel: 'silent',
+      resolve: {
+        alias: {
+          '@components': join(dir, 'components'),
+        },
+      },
       plugins: [react(), ...sendary()],
     });
 
@@ -161,6 +177,7 @@ export default function Post({ props }: { props: { slug: string } }) {
 
     const aboutHtml = readFileSync(join(outDir, 'about', 'index.html'), 'utf-8');
     expect(aboutHtml).toContain('About Page');
+    expect(aboutHtml).toContain('Aliased');
     expect(aboutHtml).toContain('data-layout="root"');
 
     // FEAT-01: route group (marketing) stripped from URL and nested layout applied
@@ -198,6 +215,11 @@ export default function Post({ props }: { props: { slug: string } }) {
       configFile: false,
       root: dir,
       logLevel: 'silent',
+      resolve: {
+        alias: {
+          '@components': join(dir, 'components'),
+        },
+      },
       server: { middlewareMode: true, watch: null },
       optimizeDeps: { noDiscovery: true },
       plugins: [react(), ...sendary()],

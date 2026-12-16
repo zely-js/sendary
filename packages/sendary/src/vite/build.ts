@@ -9,6 +9,7 @@ import { CompileOptions } from '~/config/types';
 import { scanDirectory } from '~/utils/fs';
 import { normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
+import { normalizeViteAliases } from '~/compiler/vite-transform';
 
 import { createStaticHTML } from './builder/ssr';
 import { createStaticProps } from './builder/props';
@@ -148,6 +149,11 @@ export function sendaryBuild(
     async config(config) {
       config.build ??= {};
       const compileOutDir = compilerOptions.outdir ?? join(process.cwd(), '.sendary');
+      const aliases = [
+        ...(compilerOptions.aliases ?? []),
+        ...normalizeViteAliases(config.resolve?.alias),
+      ];
+      compilerOptions = { ...compilerOptions, aliases };
 
       pages = await compilePages({
         ...compilerOptions,

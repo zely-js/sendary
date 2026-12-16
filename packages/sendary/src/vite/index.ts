@@ -24,6 +24,11 @@ import { sendaryBuild, SharedBuildState } from './build';
 import { ServerModule } from './type';
 import { changeExtension, isSamePath, normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
+import {
+  normalizeViteAliases,
+  NormalizedAlias,
+  stripServerExports,
+} from '~/compiler/vite-transform';
 import { debug } from '~/logger';
 
 const manifestModuleId = '$sendary-manifest';
@@ -56,6 +61,12 @@ export function sendary(options?: BaseConfig): Plugin[] {
   let logger: import('vite').Logger;
   let env: ConfigEnv;
   let distInitialized = false;
+  let resolvedAliases: NormalizedAlias[] = [];
+
+  const getCompileOptions = () => ({
+    ...options?.compileOptions,
+    aliases: [...(options?.compileOptions?.aliases ?? []), ...resolvedAliases],
+  });
 
   function ensureDist(clean = false) {
     if (clean && existsSync(dist)) {
@@ -126,17 +137,31 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
         config.resolve ??= {};
         config.resolve.alias ??= {};
+        resolvedAliases = normalizeViteAliases(config.resolve.alias);
         config.resolve.alias['$sendary-pages'] = join(dist, 'manifest.js');
       },
 
       configResolved(config) {
         logger = config.logger;
+        resolvedAliases = normalizeViteAliases(config.resolve?.alias);
+      },
+
+      async transform(code, id, transformOptions) {
+        if (transformOptions?.ssr) return null;
+        const cleanId = id.split('?')[0];
+        const pagesDir = normalizePath(join(process.cwd(), 'pages'));
+        if (!normalizePath(cleanId).startsWith(pagesDir + '/')) return null;
+        if (!/\.(tsx|jsx|ts|js)$/.test(cleanId)) return null;
+
+        const result = await stripServerExports(code, cleanId);
+        if (!result.stripped) return null;
+        return { code: result.code, map: null };
       },
 
       async handleHotUpdate({ server, file }) {
         if (file.includes('.sendary')) return [];
 
-        _pages = await compilePages(options?.compileOptions);
+        _pages = await compilePages(getCompileOptions());
         _server_props.clear();
 
         const beforeManifest = `${_manifest}`;
@@ -255,7 +280,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
           _pages = sharedState.pages;
           return;
         }
-        _pages = await compilePages(options?.compileOptions);
+        _pages = await compilePages(getCompileOptions());
       },
 
       async configureServer(server) {
@@ -268,7 +293,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
           return;
         }
 
-        _pages = await compilePages(options?.compileOptions);
+        _pages = await compilePages(getCompileOptions());
         generateManifest(_pages, true);
 
         initialize(options?.compileOptions?.outdir, _pages);

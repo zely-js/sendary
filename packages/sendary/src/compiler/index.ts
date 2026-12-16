@@ -8,6 +8,7 @@ import { CompileOptions } from '~/config/types';
 import { PAGE_STATIC_DATA_FUNCTION, PAGE_STATIC_PARAMS_FUNCTION } from './constants';
 import { generateOriginalServerFile, getExports } from './utils';
 import { assetPlugin, sideEffectPlugin, vmPlugin } from './plugin';
+import { viteAliasPlugin } from './vite-transform';
 import { changeExtension, normalizePath } from '~/utils/path';
 
 export type CompiledPage = {
@@ -96,6 +97,7 @@ export async function compilePageBatch(
           ignoreAnnotations: true,
           metafile: true,
           plugins: [
+            viteAliasPlugin(options.aliases),
             sideEffectPlugin(options),
             assetPlugin(undefined, ignoreAssets, options),
           ],
@@ -124,6 +126,7 @@ export async function compilePageBatch(
           ignoreAnnotations: true,
           metafile: true,
           plugins: [
+            viteAliasPlugin(options.aliases),
             sideEffectPlugin(options),
             assetPlugin(undefined, true, options),
             vmPlugin(),

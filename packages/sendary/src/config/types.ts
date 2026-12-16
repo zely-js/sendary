@@ -35,4 +35,8 @@ export interface CompileOptions {
    * Maximum concurrency for static props and HTML generation.
    */
   buildConcurrency?: number;
+  /**
+   * Path aliases forwarded from Vite's `resolve.alias`.
+   */
+  aliases?: Array<{ find: string | RegExp; replacement: string }>;
 }
