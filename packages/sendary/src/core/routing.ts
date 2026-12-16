@@ -12,12 +12,17 @@ export async function compilePages(
   compileOptions?: CompileOptions,
   ignoreAssets: boolean = false,
   target: CompileTarget = 'all',
-): Promise<Record<string, { server: string; client: string; dependencies?: string[] }>> {
+): Promise<
+  Record<
+    string,
+    { server: string; client: string; source?: string; dependencies?: string[] }
+  >
+> {
   const baseDir = join(process.cwd(), 'pages');
   const pages = scanPageFiles(baseDir);
   const output: Record<
     string,
-    { server: string; client: string; dependencies?: string[] }
+    { server: string; client: string; source?: string; dependencies?: string[] }
   > = {};
 
   const compiledPages = await compilePageBatch(
@@ -40,7 +45,7 @@ export async function compilePages(
       name = '[error]';
     }
 
-    output[name] = compiledPages[page];
+    output[name] = { ...compiledPages[page], source: page };
   }
 
   return output;

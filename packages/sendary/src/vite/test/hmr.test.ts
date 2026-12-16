@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getIndexHtml, invalidateIndexHtmlCache } from '~/core/index.html';
 import { sendary } from '../index';
 
 describe('sendary dev HMR', () => {
@@ -265,5 +266,26 @@ describe('sendary dev HMR', () => {
         process.env.NODE_ENV = previousNodeEnv;
       }
     }
+  });
+
+  it('invalidates index.html cache on file edit (PERF-04)', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sendary-perf04-html-'));
+    const htmlPath = join(directory, 'index.html');
+    await writeFile(
+      htmlPath,
+      '<html><head><title>V1</title></head><body>%body%</body></html>',
+    );
+
+    process.chdir(directory);
+    invalidateIndexHtmlCache();
+    expect(getIndexHtml()).toContain('<title>V1</title>');
+
+    await new Promise((r) => setTimeout(r, 20));
+    await writeFile(
+      htmlPath,
+      '<html><head><title>V2</title></head><body>%body%</body></html>',
+    );
+
+    expect(getIndexHtml()).toContain('<title>V2</title>');
   });
 });

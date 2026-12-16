@@ -9,7 +9,9 @@ import type { PageManifest } from '$sendary-manifest';
 
 import { BaseConfig } from '~/config/types';
 import { initialize, writePagesModule } from '~/core';
+import { invalidateIndexHtmlCache } from '~/core/index.html';
 import { compilePages } from '~/core/routing';
+import { compilePageBatch } from '~/compiler';
 import { matchUrlToRoute } from '~/utils/params';
 import {
   PAGE_STATIC_DATA_FUNCTION,
@@ -56,7 +58,34 @@ export function sendary(options?: BaseConfig): Plugin[] {
   const _manifest_object: PageManifest[] = [];
   const _server_props = new Map<string, any>();
 
-  let _pages: Record<string, { server: string; client: string; dependencies?: string[] }>;
+  let _pages: Record<
+    string,
+    { server: string; client: string; source?: string; dependencies?: string[] }
+  >;
+  const depToRouteKeys = new Map<string, Set<string>>();
+
+  function rebuildDepIndex(
+    pagesMap: Record<
+      string,
+      { server: string; client: string; source?: string; dependencies?: string[] }
+    >,
+  ) {
+    depToRouteKeys.clear();
+    for (const [routeKey, page] of Object.entries(pagesMap || {})) {
+      if (!page) continue;
+      const deps = new Set<string>(page.dependencies ?? []);
+      if (page.source) deps.add(page.source);
+      for (const dep of deps) {
+        const key = normalizePath(dep);
+        let set = depToRouteKeys.get(key);
+        if (!set) {
+          set = new Set();
+          depToRouteKeys.set(key, set);
+        }
+        set.add(routeKey);
+      }
+    }
+  }
   let _manifest: string | null = null;
   let logger: import('vite').Logger;
   let env: ConfigEnv;
@@ -161,8 +190,67 @@ export function sendary(options?: BaseConfig): Plugin[] {
       async handleHotUpdate({ server, file }) {
         if (file.includes('.sendary')) return [];
 
-        _pages = await compilePages(getCompileOptions());
-        _server_props.clear();
+        const targetNormalized = normalizePath(file);
+        const indexHtmlPath = normalizePath(join(process.cwd(), 'index.html'));
+        if (targetNormalized === indexHtmlPath) {
+          invalidateIndexHtmlCache();
+          if (_pages) initialize(dist, _pages);
+          server.ws.send({ type: 'full-reload' });
+          return [];
+        }
+
+        const pagesDirectory = join(process.cwd(), 'pages');
+        const normalizedPagesDir = normalizePath(pagesDirectory);
+        const isInsidePages = targetNormalized.startsWith(`${normalizedPagesDir}/`);
+
+        const affectedRouteKeys = depToRouteKeys.get(targetNormalized);
+
+        if (
+          !_pages ||
+          (isInsidePages && (!affectedRouteKeys || !affectedRouteKeys.size))
+        ) {
+          // New/untracked page file or cold state -> full recompile
+          _pages = await compilePages(getCompileOptions());
+          rebuildDepIndex(_pages);
+          _server_props.clear();
+        } else if (affectedRouteKeys && affectedRouteKeys.size > 0) {
+          // Incremental recompile: only affected pages!
+          const filesToRecompile: Array<{ routeKey: string; source: string }> = [];
+          for (const routeKey of affectedRouteKeys) {
+            const page = _pages[routeKey];
+            if (page?.source) {
+              filesToRecompile.push({ routeKey, source: page.source });
+            }
+          }
+
+          if (filesToRecompile.length > 0) {
+            const recompiled = await compilePageBatch(
+              filesToRecompile.map((f) => f.source),
+              getCompileOptions(),
+            );
+            for (const { routeKey, source } of filesToRecompile) {
+              if (recompiled[source]) {
+                _pages[routeKey] = { ...recompiled[source], source };
+              }
+            }
+            rebuildDepIndex(_pages);
+            // Evict cached props for affected routes
+            const affectedSet = new Set(affectedRouteKeys);
+            for (const routeKey of affectedSet) {
+              const entry = _manifest_object.find((m) => m.path === routeKey);
+              if (entry) {
+                for (const cachedKey of Array.from(_server_props.keys())) {
+                  if (entry.regexp.test(cachedKey)) {
+                    _server_props.delete(cachedKey);
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          // Unrelated file: skip recompilation completely
+          return undefined;
+        }
 
         const beforeManifest = `${_manifest}`;
         const afterManifest = generateManifest(_pages, true);
@@ -201,8 +289,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
           (await server.moduleGraph.getModuleByUrl('$sendary-pages'))?.id ?? null,
         );
 
-        const targetNormalized = normalizePath(file);
-        const pagesDirectory = join(process.cwd(), 'pages');
         const pagesFiles = existsSync(pagesDirectory)
           ? scanDirectory(pagesDirectory).map((p) => normalizePath(p))
           : [];
@@ -278,9 +364,11 @@ export function sendary(options?: BaseConfig): Plugin[] {
         if (!distInitialized) ensureDist(false);
         if (sharedState.pages) {
           _pages = sharedState.pages;
+          rebuildDepIndex(_pages);
           return;
         }
         _pages = await compilePages(getCompileOptions());
+        rebuildDepIndex(_pages);
       },
 
       async configureServer(server) {
@@ -289,11 +377,13 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
         if (sharedState.isBuildInternalServer && sharedState.pages) {
           _pages = sharedState.pages;
+          rebuildDepIndex(_pages);
           initialize(options?.compileOptions?.outdir, _pages);
           return;
         }
 
         _pages = await compilePages(getCompileOptions());
+        rebuildDepIndex(_pages);
         generateManifest(_pages, true);
 
         initialize(options?.compileOptions?.outdir, _pages);

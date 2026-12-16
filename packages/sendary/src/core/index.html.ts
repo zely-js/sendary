@@ -1,15 +1,23 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-let cache: { cwd: string; html: string } | null = null;
+let cache: { cwd: string; mtimeMs: number | null; html: string } | null = null;
+
+export function invalidateIndexHtmlCache() {
+  cache = null;
+}
 
 export function getIndexHtml(): string {
   const cwd = process.cwd();
-
-  if (cache?.cwd === cwd) return cache.html;
-
   const path = join(cwd, 'index.html');
-  const html = existsSync(path)
+  const exists = existsSync(path);
+  const mtimeMs = exists ? statSync(path).mtimeMs : null;
+
+  if (cache && cache.cwd === cwd && cache.mtimeMs === mtimeMs) {
+    return cache.html;
+  }
+
+  const html = exists
     ? readFileSync(path, 'utf-8')
     : `<!doctype html>
 <html lang="en">
@@ -23,7 +31,7 @@ export function getIndexHtml(): string {
   </body>
 </html>`;
 
-  cache = { cwd, html };
+  cache = { cwd, mtimeMs, html };
 
   return html;
 }
