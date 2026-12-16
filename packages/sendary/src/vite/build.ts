@@ -250,6 +250,8 @@ export function sendaryBuild(
           concurrency: compilerOptions.buildConcurrency,
           base: viteConfig.base,
           trailingSlash: baseConfig.trailingSlash,
+          onRoutesResolved: baseConfig.onRoutesResolved,
+          onPageRendered: baseConfig.onPageRendered,
         },
       );
 
@@ -260,6 +262,14 @@ export function sendaryBuild(
         sitemap: baseConfig.sitemap,
         robots: baseConfig.robots,
       });
+
+      if (baseConfig.onBuildEnd) {
+        await baseConfig.onBuildEnd({
+          outDir,
+          routes: renderedRoutes,
+          staticManifest,
+        });
+      }
 
       await vite.close();
 

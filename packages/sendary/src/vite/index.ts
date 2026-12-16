@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { join, relative } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 
 import { ConfigEnv, Plugin } from 'vite';
 
@@ -93,8 +93,16 @@ export function sendary(options?: BaseConfig): Plugin[] {
   let distInitialized = false;
   let resolvedAliases: NormalizedAlias[] = [];
 
+  const getPagesDirPath = () => {
+    const dir = options?.pagesDir ?? options?.compileOptions?.pagesDir ?? 'pages';
+    return isAbsolute(dir) ? dir : join(process.cwd(), dir);
+  };
+
   const getCompileOptions = () => ({
     ...options?.compileOptions,
+    pagesDir: options?.pagesDir ?? options?.compileOptions?.pagesDir,
+    extensions: options?.extensions ?? options?.compileOptions?.extensions,
+    ignore: options?.ignore ?? options?.compileOptions?.ignore,
     aliases: [...(options?.compileOptions?.aliases ?? []), ...resolvedAliases],
   });
 
@@ -185,7 +193,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
       async transform(code, id, transformOptions) {
         if (transformOptions?.ssr) return null;
         const cleanId = id.split('?')[0];
-        const pagesDir = normalizePath(join(process.cwd(), 'pages'));
+        const pagesDir = normalizePath(getPagesDirPath());
         if (!normalizePath(cleanId).startsWith(pagesDir + '/')) return null;
         if (!/\.(tsx|jsx|ts|js)$/.test(cleanId)) return null;
 
@@ -206,7 +214,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
           return [];
         }
 
-        const pagesDirectory = join(process.cwd(), 'pages');
+        const pagesDirectory = getPagesDirPath();
         const normalizedPagesDir = normalizePath(pagesDirectory);
         const isInsidePages = targetNormalized.startsWith(`${normalizedPagesDir}/`);
 
@@ -521,6 +529,15 @@ export function sendary(options?: BaseConfig): Plugin[] {
         }
       },
     },
-    sendaryBuild(options?.compileOptions || {}, sharedState, options || {}),
+    sendaryBuild(
+      {
+        ...options?.compileOptions,
+        pagesDir: options?.pagesDir ?? options?.compileOptions?.pagesDir,
+        extensions: options?.extensions ?? options?.compileOptions?.extensions,
+        ignore: options?.ignore ?? options?.compileOptions?.ignore,
+      },
+      sharedState,
+      options || {},
+    ),
   ];
 }

@@ -229,6 +229,12 @@ export async function createStaticHTML(
     concurrency?: number;
     base?: string;
     trailingSlash?: TrailingSlashPolicy;
+    onRoutesResolved?: (routes: string[]) => void | Promise<void>;
+    onPageRendered?: (ctx: {
+      route: string;
+      html: string;
+      filePath: string;
+    }) => string | void | Promise<string | void>;
   },
 ): Promise<string[]> {
   const startTime = performance.now();
@@ -347,6 +353,10 @@ export async function createStaticHTML(
     }
   }
 
+  if (options?.onRoutesResolved) {
+    await options.onRoutesResolved(renderTasks.map((t) => t.route));
+  }
+
   await runWithConcurrency(renderTasks, concurrency, async (task) => {
     spinner.message = `Generating html files... - ${task.route}`;
 
@@ -364,7 +374,17 @@ export async function createStaticHTML(
       base: options?.base,
     };
 
-    const html = serverRendering(task.Client, ssrProps);
+    let html = serverRendering(task.Client, ssrProps);
+    if (options?.onPageRendered) {
+      const transformed = await options.onPageRendered({
+        route: task.route,
+        html,
+        filePath: task.outStaticPage,
+      });
+      if (typeof transformed === 'string') {
+        html = transformed;
+      }
+    }
     await mkdir(dirname(task.outStaticPage), { recursive: true });
     await writeFile(task.outStaticPage, html);
   });

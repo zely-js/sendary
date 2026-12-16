@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 
 import { build } from 'esbuild';
 
@@ -34,13 +34,23 @@ async function preparePage(
   const source = await readFile(filename, 'utf-8');
   const exports = await getExports(source, filename);
 
-  const intermediateFiles = await generateOriginalServerFile(filename, {
-    data: exports.includes(PAGE_STATIC_DATA_FUNCTION),
-    params: exports.includes(PAGE_STATIC_PARAMS_FUNCTION),
-    default: exports.includes('__default'),
-  });
+  const pagesDirOption = options.pagesDir ?? 'pages';
+  const basePagesDir = isAbsolute(pagesDirOption)
+    ? pagesDirOption
+    : join(cwd, pagesDirOption);
 
-  const relativeFilename = relative(join(cwd, 'pages'), filename);
+  const intermediateFiles = await generateOriginalServerFile(
+    filename,
+    {
+      data: exports.includes(PAGE_STATIC_DATA_FUNCTION),
+      params: exports.includes(PAGE_STATIC_PARAMS_FUNCTION),
+      default: exports.includes('__default'),
+    },
+    cwd,
+    pagesDirOption,
+  );
+
+  const relativeFilename = relative(basePagesDir, filename);
   const outdirectory = options.outdir ?? join(cwd, '.sendary');
 
   return {

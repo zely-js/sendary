@@ -261,4 +261,61 @@ export default function Post({ props }: { props: { slug: string } }) {
       await server.close();
     }
   }, 30000);
+
+  it('supports custom pagesDir, ignore patterns, and build lifecycle hooks (FEAT-05)', async () => {
+    fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-feat05-'));
+    await mkdir(join(fixtureDir, 'src', 'pages'), { recursive: true });
+    await writeFile(
+      join(fixtureDir, 'package.json'),
+      JSON.stringify({ name: 'sendary-feat05-fixture', private: true, type: 'module' }),
+    );
+    await writeFile(join(fixtureDir, 'yarn.lock'), '');
+    await writeFile(
+      join(fixtureDir, 'index.html'),
+      `<!DOCTYPE html><html><head></head><body>%body%<script type="module" src="/.sendary/client.js"></script></body></html>`,
+    );
+    await writeFile(
+      join(fixtureDir, 'src', 'pages', 'index.tsx'),
+      `export default function Home() { return <h1>Custom PagesDir</h1>; }`,
+    );
+    await writeFile(
+      join(fixtureDir, 'src', 'pages', 'draft.tsx'),
+      `export default function Draft() { return <h1>Should Ignore</h1>; }`,
+    );
+
+    process.chdir(fixtureDir);
+
+    const resolvedRoutes: string[] = [];
+    let buildEndCalled = false;
+
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [
+        react(),
+        ...sendary({
+          pagesDir: 'src/pages',
+          ignore: ['draft.tsx'],
+          onRoutesResolved(routes) {
+            resolvedRoutes.push(...routes);
+          },
+          onPageRendered({ html }) {
+            return html.replace('</body>', '<!--hook-injected--></body>');
+          },
+          onBuildEnd(ctx) {
+            buildEndCalled = ctx.routes.includes('/');
+          },
+        }),
+      ],
+    });
+
+    const outDir = join(fixtureDir, 'dist');
+    expect(resolvedRoutes).toEqual(['/']);
+    expect(buildEndCalled).toBe(true);
+    expect(existsSync(join(outDir, 'draft', 'index.html'))).toBe(false);
+    const homeHtml = readFileSync(join(outDir, 'index.html'), 'utf-8');
+    expect(homeHtml).toContain('Custom PagesDir');
+    expect(homeHtml).toContain('<!--hook-injected-->');
+  }, 30000);
 });

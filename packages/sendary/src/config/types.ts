@@ -11,11 +11,37 @@ export interface RobotsOptions {
   disallow?: string[];
 }
 
+export interface PageRenderedHookContext {
+  route: string;
+  html: string;
+  filePath: string;
+}
+
+export interface BuildEndHookContext {
+  outDir: string;
+  routes: string[];
+  staticManifest: Record<string, string | null>;
+}
+
 /**
  * Options accepted by the `sendary()` Vite plugin.
  */
 export interface BaseConfig {
   compileOptions?: CompileOptions;
+  /**
+   * Directory containing page files (relative to project root or absolute).
+   * @default 'pages'
+   */
+  pagesDir?: string;
+  /**
+   * File extensions treated as pages.
+   * @default ['.tsx', '.jsx', '.ts', '.js']
+   */
+  extensions?: string[];
+  /**
+   * Patterns of files under `pagesDir` to ignore.
+   */
+  ignore?: Array<string | RegExp>;
   /**
    * Canonical site origin (e.g. `'https://example.com'`), used for sitemap.xml and robots.txt.
    */
@@ -34,6 +60,20 @@ export interface BaseConfig {
    * Generate `robots.txt` during production build.
    */
   robots?: boolean | RobotsOptions;
+  /**
+   * Called after all static routes have been resolved before rendering.
+   */
+  onRoutesResolved?: (routes: string[]) => void | Promise<void>;
+  /**
+   * Called after each static HTML page is rendered; may return modified HTML.
+   */
+  onPageRendered?: (
+    ctx: PageRenderedHookContext,
+  ) => string | void | Promise<string | void>;
+  /**
+   * Called once after static build output and SEO files have been written.
+   */
+  onBuildEnd?: (ctx: BuildEndHookContext) => void | Promise<void>;
 }
 
 /**
@@ -41,6 +81,19 @@ export interface BaseConfig {
  * https://sendary.vercel.app/docs/build-app
  */
 export interface CompileOptions {
+  /**
+   * Directory containing page files.
+   * @default 'pages'
+   */
+  pagesDir?: string;
+  /**
+   * File extensions treated as pages.
+   */
+  extensions?: string[];
+  /**
+   * Ignore patterns for page discovery.
+   */
+  ignore?: Array<string | RegExp>;
   /**
    * Mark external modules as side-effect free unless listed in `preserveSideEffects`.
    */

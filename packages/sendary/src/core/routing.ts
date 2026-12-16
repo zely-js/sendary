@@ -1,4 +1,4 @@
-import { dirname, join, parse, relative } from 'node:path';
+import { dirname, isAbsolute, join, parse, relative } from 'node:path';
 import { CompileTarget, compilePageBatch } from '~/compiler';
 import { CompileOptions } from '~/config/types';
 import { scanPageFiles } from '~/utils/fs';
@@ -18,8 +18,14 @@ export async function compilePages(
     { server: string; client: string; source?: string; dependencies?: string[] }
   >
 > {
-  const baseDir = join(process.cwd(), 'pages');
-  const pages = scanPageFiles(baseDir);
+  const pagesDirOption = compileOptions?.pagesDir ?? 'pages';
+  const baseDir = isAbsolute(pagesDirOption)
+    ? pagesDirOption
+    : join(process.cwd(), pagesDirOption);
+  const pages = scanPageFiles(baseDir, {
+    extensions: compileOptions?.extensions,
+    ignore: compileOptions?.ignore,
+  });
   const output: Record<
     string,
     { server: string; client: string; source?: string; dependencies?: string[] }

@@ -45,10 +45,11 @@ export async function generateOriginalServerFile(
   filename: string,
   hasFunction: { data: boolean; params: boolean; default: boolean },
   cwd: string = process.cwd(),
+  pagesDir: string = 'pages',
 ) {
   if (!isAbsolute(filename)) filename = join(cwd, filename);
 
-  const basePageDirectory = join(cwd, 'pages');
+  const basePageDirectory = isAbsolute(pagesDir) ? pagesDir : join(cwd, pagesDir);
   const relativeFilename = relative(basePageDirectory, filename);
   const outdirectory = join(cwd, '.sendary');
 
