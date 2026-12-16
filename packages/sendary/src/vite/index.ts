@@ -23,6 +23,7 @@ import { findPage as findPageDev } from '~/utils/find';
 import { sendaryBuild, SharedBuildState } from './build';
 import { ServerModule } from './type';
 import { changeExtension, isSamePath, normalizePath } from '~/utils/path';
+import { ansi } from '~/utils/ansi';
 import { debug } from '~/logger';
 
 const manifestModuleId = '$sendary-manifest';
@@ -54,10 +55,15 @@ export function sendary(options?: BaseConfig): Plugin[] {
   let _manifest: string | null = null;
   let logger: import('vite').Logger;
   let env: ConfigEnv;
+  let distInitialized = false;
 
-  if (existsSync(dist)) rmSync(dist, { recursive: true, force: true });
-
-  mkdirSync(dist);
+  function ensureDist(clean = false) {
+    if (clean && existsSync(dist)) {
+      rmSync(dist, { recursive: true, force: true });
+    }
+    mkdirSync(dist, { recursive: true });
+    distInitialized = true;
+  }
 
   function generateManifest(
     rawManif: Awaited<ReturnType<typeof compilePages>>,
@@ -227,7 +233,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         }
 
         logger.info(
-          `${'[sendary]'.gray} ${relative(process.cwd(), file).cyan.bold} updated`,
+          `${ansi.gray('[sendary]')} ${ansi.bold(ansi.cyan(relative(process.cwd(), file)))} updated`,
           {},
         );
 
@@ -237,6 +243,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
       },
 
       async buildStart() {
+        if (!distInitialized) ensureDist(false);
         if (sharedState.pages) {
           _pages = sharedState.pages;
           return;
@@ -245,6 +252,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
       },
 
       async configureServer(server) {
+        if (!distInitialized) ensureDist(false);
         server.watcher.unwatch(dist);
 
         if (sharedState.isBuildInternalServer && sharedState.pages) {

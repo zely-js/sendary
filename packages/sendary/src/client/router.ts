@@ -5,7 +5,7 @@ import { isSamePathClient, removeExtension } from '~/utils/clientPath';
 import { normalizeRouteKey } from '~/utils/url';
 import { matchUrlToRoute } from '~/utils/params';
 import { findPage as findPageDev } from '~/utils/find';
-import { DefaultLayout } from './components/_layout.';
+import { DefaultLayout } from './components/_layout';
 import { DefaultError } from './components/_error';
 
 const isServerSide = typeof window === 'undefined';

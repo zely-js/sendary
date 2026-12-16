@@ -1,9 +1,9 @@
 import readline from 'node:readline';
-import 'colors';
+import { ansi } from './ansi';
 
 const stream = process.stdout;
-const defaultSpinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'].map(
-  (item) => item.cyan,
+const defaultSpinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'].map((item) =>
+  ansi.cyan(item),
 );
 
 interface SpinnerOptions {

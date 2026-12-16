@@ -8,6 +8,7 @@ import { compilePages } from '~/core/routing';
 import { CompileOptions } from '~/config/types';
 import { scanDirectory } from '~/utils/fs';
 import { normalizePath } from '~/utils/path';
+import { ansi } from '~/utils/ansi';
 
 import { createStaticHTML } from './builder/ssr';
 import { createStaticProps } from './builder/props';
@@ -23,7 +24,7 @@ function formatFilesize(bytes: number) {
   const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const value = bytes / 1024 ** unit;
 
-  return `${value.toFixed(unit === 0 ? 0 : 2)} ${units[unit]}`.gray;
+  return ansi.gray(`${value.toFixed(unit === 0 ? 0 : 2)} ${units[unit]}`);
 }
 
 function getStaticRoute(staticFile: string) {
@@ -70,15 +71,16 @@ export function createBuildSummary(
 
   return [
     '',
-    ' Build Summary '.white.bgGreen.bold + `  ${files} files · ${formatFilesize(total)}`,
+    ansi.bold(ansi.bgGreen(ansi.white(' Build Summary '))) +
+      `  ${files} files · ${formatFilesize(total)}`,
     '',
-    `  ${'HTML'.red}        ${formatFilesize(sizes.html)}`,
-    `  ${'JavaScript'.yellow}  ${formatFilesize(sizes.javascript)}`,
-    `  ${'CSS'.blue}         ${formatFilesize(sizes.css)}`,
-    `  ${'Data'.green}        ${formatFilesize(sizes.data)}`,
-    `  ${'Other'.gray}       ${formatFilesize(sizes.other)}`,
+    `  ${ansi.red('HTML')}        ${formatFilesize(sizes.html)}`,
+    `  ${ansi.yellow('JavaScript')}  ${formatFilesize(sizes.javascript)}`,
+    `  ${ansi.blue('CSS')}         ${formatFilesize(sizes.css)}`,
+    `  ${ansi.green('Data')}        ${formatFilesize(sizes.data)}`,
+    `  ${ansi.gray('Other')}       ${formatFilesize(sizes.other)}`,
     '',
-    ` Static data (${rows.length} routes) `.white.bgGreen.bold,
+    ansi.bold(ansi.bgGreen(ansi.white(` Static data (${rows.length} routes) `))),
     '',
     ...(rows.length ? rows : ['  No static data']),
   ].join('\n');

@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative } from 'node:path';
 import oxc from 'oxc-parser';
 
 import { error, warn } from '~/logger';
+import { ansi } from '~/utils/ansi';
 import { PAGE_STATIC_DATA_FUNCTION, PAGE_STATIC_PARAMS_FUNCTION } from './constants';
 import { changeExtension } from '~/utils/path';
 
@@ -15,7 +16,7 @@ export async function getExports(code: string, filename: string = '@virtual.ts')
   if (result.errors && process.argv.includes('--show-parser-error')) {
     for (const parserError of result.errors) {
       error(
-        `[sendary/compiler:oxc-parser] ${parserError.message}\n - ${JSON.stringify(parserError).red}`,
+        `[sendary/compiler:oxc-parser] ${parserError.message}\n - ${ansi.red(JSON.stringify(parserError))}`,
       );
     }
   }

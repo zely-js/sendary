@@ -9,7 +9,7 @@ import React from 'react';
 import { ViteDevServer, Manifest } from 'vite';
 
 import { DefaultError } from '~/client/components/_error';
-import { DefaultLayout } from '~/client/components/_layout.';
+import { DefaultLayout } from '~/client/components/_layout';
 import { compilePages } from '~/core/routing';
 import { changeExtension } from '~/utils/path';
 import { Spinner } from '~/utils/spinner';

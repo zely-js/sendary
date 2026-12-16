@@ -1,4 +1,4 @@
-import 'colors';
+import { ansi } from './utils/ansi';
 
 export enum COMPILER_LOG_LEVEL_TYPE {
   ERROR = 0,
@@ -33,30 +33,30 @@ const currentLogLevel: COMPILER_LOG_LEVEL_TYPE = getLogLevel(
 
 function error(message: string): void {
   if (currentLogLevel >= COMPILER_LOG_LEVEL_TYPE.ERROR) {
-    console.error(`[ERROR]: ${message}`.red);
+    console.error(ansi.red(`[ERROR]: ${message}`));
   }
 }
 
 function warn(message: string): void {
   if (currentLogLevel >= COMPILER_LOG_LEVEL_TYPE.WARN) {
-    console.warn(`[WARN]: ${message}`.yellow);
+    console.warn(ansi.yellow(`[WARN]: ${message}`));
   }
 }
 
 function info(message: string): void {
   if (currentLogLevel >= COMPILER_LOG_LEVEL_TYPE.INFO) {
-    console.info(`[INFO]: ${message}`.blue);
+    console.info(ansi.blue(`[INFO]: ${message}`));
   }
 }
 
 function debug(message: string): void {
   if (currentLogLevel >= COMPILER_LOG_LEVEL_TYPE.DEBUG) {
-    console.debug(`[DEBUG]: ${message}`.cyan);
+    console.debug(ansi.cyan(`[DEBUG]: ${message}`));
   }
 }
 
 function dev(message: string): void {
-  console.debug(`[DEV]: ${message}`.gray);
+  console.debug(ansi.gray(`[DEV]: ${message}`));
 }
 
 export { error, warn, info, debug, dev };

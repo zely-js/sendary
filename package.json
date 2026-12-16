@@ -9,7 +9,7 @@
     "@types/react": "^19.1.9",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^4.7.0",
-    "esbuild": "^0.18.14",
+    "esbuild": "^0.25.8",
     "esbuild-node-externals": "^1.8.0",
     "eslint": "^9.22.0",
     "eslint-config-prettier": "^10.1.8",
