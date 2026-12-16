@@ -45,7 +45,10 @@ export function Link({
 }: AnchorBaseProps) {
   if (typeof window === 'undefined') {
     if (preload) {
-      global.__SENDARY_SSR_DATA__?.head.push({ type: 'preload-data-link', data: href });
+      const ssrData =
+        (globalThis as any).__SENDARY_GET_SSR_CONTEXT__?.() ??
+        (globalThis as any).__SENDARY_SSR_DATA__;
+      ssrData?.head.push({ type: 'preload-data-link', data: href });
     }
 
     return (

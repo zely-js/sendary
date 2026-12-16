@@ -6,6 +6,7 @@ import { matchUrlToRoute } from '~/utils/params';
 import { normalizeRouteKey } from '~/utils/url';
 import { hide, show } from './overlay';
 import ErrorBoundary, { ErrorBoundaryProps } from './components/error';
+import { RouterProvider } from './RouterContext';
 
 function App() {
   const isFirstRender = useRef(true);
@@ -104,7 +105,7 @@ router.goto(window.location.href).then(() => {
         }
       },
     } as ErrorBoundaryProps,
-    React.createElement(App, null),
+    React.createElement(RouterProvider, { router }, React.createElement(App, null)),
   );
 
   if (import.meta.env.PROD) {

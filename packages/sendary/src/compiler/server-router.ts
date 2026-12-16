@@ -14,7 +14,10 @@ const unsupported = (operation) => {
 };
 
 const getSSRData = () => {
-  const data = globalThis.__SENDARY_SSR_DATA__;
+  const data =
+    (typeof globalThis.__SENDARY_GET_SSR_CONTEXT__ === 'function'
+      ? globalThis.__SENDARY_GET_SSR_CONTEXT__()
+      : undefined) || globalThis.__SENDARY_SSR_DATA__;
   if (!data) {
     throw new Error(
       '[sendary-router] Router context is unavailable. URL hooks can only run while Sendary is rendering a page during SSR.'

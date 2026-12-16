@@ -197,13 +197,16 @@ function createDomNodeFromElement(el: ReactElement): HTMLElement {
  */
 export function Head({ children }: { children: ReactElement | ReactElement[] }) {
   if (typeof window === 'undefined') {
-    if (!global.__SENDARY_SSR_DATA__) return null;
+    const ssrData =
+      (globalThis as any).__SENDARY_GET_SSR_CONTEXT__?.() ??
+      (globalThis as any).__SENDARY_SSR_DATA__;
+    if (!ssrData) return null;
 
     const elements = flattenElements(children);
     const html = elements.map(serializeHeadElement).join('');
 
     if (html) {
-      global.__SENDARY_SSR_DATA__.head.push({
+      ssrData.head.push({
         type: 'html',
         data: html,
       });

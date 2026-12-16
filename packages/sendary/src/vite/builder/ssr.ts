@@ -17,6 +17,7 @@ import { getUniqueArray } from '~/utils/array';
 import { escapeJsonForHtml, normalizeRouteKey } from '~/utils/url';
 import { isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { resetIslandCounter } from '~/components/Island';
+import { runWithSSRContext, SSRRenderContext } from '~/ssr/context';
 import { SendaryErrorComponent, SendaryLayout, SendaryPage } from '../type';
 
 import {
@@ -110,11 +111,12 @@ export const serverRendering = (
   { Layout, Layouts, props, template, cssFiles, staticManifest, path, scripts }: SSRProps,
 ) => {
   resetIslandCounter();
-  global.__SENDARY_SSR_DATA__ = {
+  const ssrCtx: SSRRenderContext = {
     pathname: path,
     params: (props as any).params || {},
     preload: [],
     head: [],
+    islandCounter: 0,
   };
 
   const component = React.createElement(children, {
@@ -126,14 +128,14 @@ export const serverRendering = (
     (acc, LayoutComp) => React.createElement(LayoutComp, null, acc),
     component,
   );
-  const string = renderToString(wrapped);
+  const string = runWithSSRContext(ssrCtx, () => renderToString(wrapped));
   const insert: string[] = [];
 
   for (const cssChunk of cssFiles) {
     insert.push(`<link rel="stylesheet" href="/${cssChunk}" />`);
   }
 
-  for (const preloadFile of global.__SENDARY_SSR_DATA__.preload) {
+  for (const preloadFile of ssrCtx.preload) {
     insert.push(`<link rel="prefetch" href="${preloadFile}" />`);
   }
 
@@ -156,7 +158,7 @@ export const serverRendering = (
     );
   }
 
-  for (const head of global.__SENDARY_SSR_DATA__.head) {
+  for (const head of ssrCtx.head) {
     switch (head.type) {
       case 'html':
         insert.push(head.data);

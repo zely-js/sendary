@@ -73,7 +73,14 @@ function scheduleHydration(
 export function Island({ hydrate = 'visible', children }: IslandProps) {
   const isServer = typeof window === 'undefined';
   const id = useRef<number | null>(null);
-  if (id.current === null) id.current = islandIndex++;
+  if (id.current === null) {
+    if (isServer) {
+      const ssrCtx = (globalThis as any).__SENDARY_GET_SSR_CONTEXT__?.();
+      id.current = ssrCtx ? ssrCtx.islandCounter++ : islandIndex++;
+    } else {
+      id.current = islandIndex++;
+    }
+  }
 
   const elementRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<Root | null>(null);
