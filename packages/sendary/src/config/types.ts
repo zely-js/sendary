@@ -11,7 +11,7 @@ export interface BaseConfig {
  */
 export interface CompileOptions {
   /**
-   * Also treat modules in `preserveSideEffects` as side-effect free.
+   * Mark external modules as side-effect free unless listed in `preserveSideEffects`.
    */
   ignoreSideEffects?: boolean;
   /**

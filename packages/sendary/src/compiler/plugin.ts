@@ -5,17 +5,47 @@ import { CompileOptions } from '~/config/types';
 import { SERVER_ROUTER_MODULE } from './server-router';
 
 const BUILTIN_MODULES = builtinModules.concat(builtinModules.map((m) => `node:${m}`));
-const DEFAULT_ASSET_EXTENSIONS = ['.css', '.scss', '.sass', '.less'];
+const DEFAULT_ASSET_EXTENSIONS = [
+  '.css',
+  '.scss',
+  '.sass',
+  '.less',
+  '.styl',
+  '.svg',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.avif',
+  '.ico',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.eot',
+  '.otf',
+  '.mp4',
+  '.webm',
+  '.ogg',
+  '.mp3',
+  '.wav',
+  '.json',
+  '.wasm',
+];
 
 export function sideEffectPlugin(options?: CompileOptions): Plugin {
   return {
     name: 'sendary/esbuild-sideeffect-plugin',
     setup(build) {
       build.onResolve({ filter: /.*/ }, (args) => {
+        const preserved = options?.preserveSideEffects ?? [];
+        const isRelativeOrAbsolute =
+          args.path.startsWith('.') || args.path.startsWith('/');
         if (
           BUILTIN_MODULES.includes(args.path) ||
           (options?.ignoreSideEffects &&
-            (options?.preserveSideEffects || []).includes(args.path))
+            !isRelativeOrAbsolute &&
+            !preserved.includes(args.path))
         ) {
           return {
             sideEffects: false,
@@ -63,35 +93,38 @@ export function assetPlugin(
     ? [...extensions, ...options.assetsExtensions]
     : extensions;
 
+  const extPattern = allExtensions
+    .map((ext) => ext.replace(/^\./, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  const assetFilter = new RegExp(
+    `(\\.(${extPattern})(\\?.*)?$|\\?(raw|url|inline|worker|sharedworker|react)$)`,
+    'i',
+  );
+
   return {
     name: 'sendary/esbuild-asset-plugin',
     setup(build) {
-      build.onResolve(
-        {
-          filter: new RegExp(
-            `\\.(${allExtensions.map((ext) => ext.replace('.', '')).join('|')})$`,
-          ),
-        },
-        (args) => {
-          if (ignoreAssets) {
-            return {
-              path: args.path,
-              namespace: 'sendary:ignore',
-            };
-          }
-          if (args.path.startsWith('.')) {
-            return {
-              path: join(args.resolveDir, args.path),
-              external: true,
-            };
-          }
-
+      build.onResolve({ filter: assetFilter }, (args) => {
+        if (ignoreAssets) {
           return {
             path: args.path,
+            namespace: 'sendary:ignore',
+          };
+        }
+        if (args.path.startsWith('.')) {
+          const [cleanPath, query] = args.path.split('?');
+          const resolvedPath = join(args.resolveDir, cleanPath).replace(/\\/g, '/');
+          return {
+            path: query ? `${resolvedPath}?${query}` : resolvedPath,
             external: true,
           };
-        },
-      );
+        }
+
+        return {
+          path: args.path,
+          external: true,
+        };
+      });
       build.onLoad({ filter: /.*/, namespace: 'sendary:ignore' }, () => {
         return {
           contents: '',

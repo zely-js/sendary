@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { compilePageBatch } from '..';
+import { compilePages } from '~/core/routing';
+import { scanPageFiles } from '~/utils/fs';
 
 describe('compilePageBatch', () => {
   const initialCwd = process.cwd();
@@ -81,5 +83,62 @@ describe('compilePageBatch', () => {
     expect(pages[pageFile].dependencies!.some((dep) => dep.includes('index.tsx'))).toBe(
       true,
     );
+  });
+
+  it('filters non-page files, preserves root layout, handles assets, and compiles server JSX (IMP-07)', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sendary-imp07-'));
+    const pagesDirectory = join(directory, 'pages');
+    const blogDirectory = join(pagesDirectory, 'blog');
+    const outdir = join(directory, 'output');
+
+    await mkdir(blogDirectory, { recursive: true });
+    await writeFile(
+      join(pagesDirectory, '_layout.tsx'),
+      'export default ({ children }: any) => children;',
+    );
+    await writeFile(
+      join(blogDirectory, '_layout.tsx'),
+      'export default ({ children }: any) => children;',
+    );
+    await writeFile(
+      join(pagesDirectory, 'index.tsx'),
+      `import logo from './logo.svg';
+import rawText from './note.txt?raw';
+export function getStaticProps() {
+  const el = <span>ok</span>;
+  return { hasEl: Boolean(el) };
+}
+export default () => <div>{logo}{rawText}</div>;`,
+    );
+    await writeFile(join(pagesDirectory, 'logo.svg'), '<svg></svg>');
+    await writeFile(join(pagesDirectory, 'note.txt'), 'hello');
+    await writeFile(join(pagesDirectory, 'home.css'), 'body {}');
+    await writeFile(join(pagesDirectory, 'index.test.tsx'), 'test("x", () => {});');
+    await writeFile(join(pagesDirectory, '_helper.ts'), 'export const x = 1;');
+    await writeFile(join(pagesDirectory, 'types.d.ts'), 'export type X = string;');
+
+    const discovered = scanPageFiles(pagesDirectory);
+    expect(discovered.some((f) => f.endsWith('index.tsx'))).toBe(true);
+    expect(discovered.some((f) => f.endsWith('_layout.tsx'))).toBe(true);
+    expect(discovered.some((f) => f.endsWith('home.css'))).toBe(false);
+    expect(discovered.some((f) => f.endsWith('index.test.tsx'))).toBe(false);
+    expect(discovered.some((f) => f.endsWith('_helper.ts'))).toBe(false);
+    expect(discovered.some((f) => f.endsWith('types.d.ts'))).toBe(false);
+
+    process.chdir(directory);
+    const compiled = await compilePages({ outdir });
+
+    expect(compiled['[layout]'].client.replace(/\\/g, '/')).toContain(
+      '/client/_layout.js',
+    );
+    expect(compiled['/blog/_layout.tsx']).toBeDefined();
+
+    const indexClient = readFileSync(compiled['/index.tsx'].client, 'utf-8');
+    expect(indexClient).not.toContain('\\\\');
+    expect(indexClient).toContain('logo.svg');
+    expect(indexClient).toContain('note.txt?raw');
+
+    const indexServer = readFileSync(compiled['/index.tsx'].server, 'utf-8');
+    expect(indexServer).toContain('react/jsx-runtime');
   });
 });

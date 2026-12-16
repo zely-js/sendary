@@ -120,6 +120,7 @@ export async function compilePageBatch(
           platform: 'node',
           treeShaking: true,
           bundle: true,
+          jsx: 'automatic',
           ignoreAnnotations: true,
           metafile: true,
           plugins: [
