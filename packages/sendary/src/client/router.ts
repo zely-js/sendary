@@ -47,6 +47,12 @@ export async function loadPageData(page: string): Promise<any> {
   }
 }
 
+function readWindowLocation() {
+  return decodeURIComponent(
+    window.location.pathname + window.location.search + window.location.hash,
+  );
+}
+
 function createHistoryStore() {
   if (isServerSide) {
     return {
@@ -58,27 +64,42 @@ function createHistoryStore() {
       },
       push() {},
       replace() {},
+      commit() {},
+      setPopStateHandler() {},
     };
   }
 
+  let currentLocation = readWindowLocation();
+  let popStateHandler: ((href: string) => void) | null = null;
   const listeners = new Set<() => void>();
 
   const notify = () => {
     for (const listener of listeners) listener();
   };
 
+  const commit = (url?: string) => {
+    currentLocation = url ?? readWindowLocation();
+    notify();
+  };
+
   const wrap = (method: 'pushState' | 'replaceState') => {
     const original = history[method];
     return function (...args: Parameters<History['pushState']>) {
       original.apply(history, args);
-      notify();
+      commit();
     };
   };
 
   history.pushState = wrap('pushState');
   history.replaceState = wrap('replaceState');
 
-  window.addEventListener('popstate', notify);
+  window.addEventListener('popstate', () => {
+    if (popStateHandler) {
+      popStateHandler(window.location.href);
+    } else {
+      commit();
+    }
+  });
 
   return {
     subscribe(listener: () => void) {
@@ -86,20 +107,29 @@ function createHistoryStore() {
       return () => listeners.delete(listener);
     },
     getSnapshot() {
-      return decodeURIComponent(
-        window.location.pathname + window.location.search + window.location.hash,
-      );
+      return currentLocation;
     },
     push(path: string) {
       if (path.startsWith('#')) {
         location.hash = path;
+        commit();
         return;
       }
 
       history.pushState({}, '', path);
     },
     replace(path: string) {
+      if (path.startsWith('#')) {
+        location.hash = path;
+        commit();
+        return;
+      }
+
       history.replaceState({}, '', path);
+    },
+    commit,
+    setPopStateHandler(handler: (href: string) => void) {
+      popStateHandler = handler;
     },
   };
 }
@@ -152,8 +182,8 @@ export function useRouter() {
   const location = useLocation();
   return {
     location,
-    push: historyStore.push,
-    replace: historyStore.replace,
+    push: (path: string) => router.push(path),
+    replace: (path: string) => router.replace(path),
   };
 }
 
@@ -193,9 +223,55 @@ export class Router {
 
   hook: EventTarget;
 
+  private navigationId = 0;
+
   constructor(routes: PageManifest[]) {
     this.hook = new EventTarget();
     this.routes = routes;
+  }
+
+  async push(path: string): Promise<void> {
+    if (isServerSide) return;
+
+    if (path.startsWith('#')) {
+      historyStore.push(path);
+      return;
+    }
+
+    const navId = ++this.navigationId;
+    await this.goto(path);
+    if (navId !== this.navigationId) return;
+
+    historyStore.push(path);
+  }
+
+  async replace(path: string): Promise<void> {
+    if (isServerSide) return;
+
+    if (path.startsWith('#')) {
+      historyStore.replace(path);
+      return;
+    }
+
+    const navId = ++this.navigationId;
+    await this.goto(path);
+    if (navId !== this.navigationId) return;
+
+    historyStore.replace(path);
+  }
+
+  async handlePopState(href: string): Promise<void> {
+    if (isServerSide) return;
+
+    const navId = ++this.navigationId;
+    try {
+      await this.goto(href);
+    } catch (error) {
+      console.error(error);
+    }
+    if (navId !== this.navigationId) return;
+
+    historyStore.commit();
   }
 
   async prefetch(url: string) {
@@ -314,6 +390,9 @@ export class Router {
 export const router = new Router(manifest);
 
 if (!isServerSide) {
+  historyStore.setPopStateHandler((href) => {
+    void router.handlePopState(href);
+  });
   window._sendary_router = router as any as import('$sendary-router').Router;
   window._sendary_useRouter =
     useRouter as any as typeof import('$sendary-router').useRouter;

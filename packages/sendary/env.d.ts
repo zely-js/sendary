@@ -58,8 +58,8 @@ declare module '$sendary-router' {
 
   export function useRouter(): {
     location: string;
-    push: (path: any) => void;
-    replace: (path: any) => void;
+    push: (path: string) => Promise<void> | void;
+    replace: (path: string) => Promise<void> | void;
   };
 
   export function useParams(): {
@@ -132,6 +132,16 @@ declare module '$sendary-router' {
      * Load the layout, error page, page module, and static data for a URL.
      */
     goto(href: string): Promise<{ modules: any; data: any } | undefined>;
+
+    /**
+     * Load the target route and push a new history entry.
+     */
+    push(path: string): Promise<void>;
+
+    /**
+     * Load the target route and replace the current history entry.
+     */
+    replace(path: string): Promise<void>;
 
     /**
      * Fetch and cache static data for a URL.

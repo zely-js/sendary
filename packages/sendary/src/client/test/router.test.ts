@@ -1,0 +1,220 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const mockPages: Record<string, () => Promise<any>> = {};
+const mockManifest: any[] = [];
+
+vi.mock('$sendary-manifest', () => ({
+  get PAGES_MANIFEST() {
+    return mockManifest;
+  },
+}));
+
+vi.mock('$sendary-pages', () => ({
+  default: mockPages,
+}));
+
+describe('client router navigation (IMP-02)', () => {
+  let popstateListeners: Array<() => void>;
+  let pushStateSpy: ReturnType<typeof vi.fn>;
+  let replaceStateSpy: ReturnType<typeof vi.fn>;
+  let currentPath: string;
+
+  beforeEach(() => {
+    vi.resetModules();
+    popstateListeners = [];
+    currentPath = '/';
+
+    pushStateSpy = vi.fn((_state: any, _title: string, url?: string | URL | null) => {
+      if (typeof url === 'string') {
+        currentPath = url;
+      }
+    });
+    replaceStateSpy = vi.fn((_state: any, _title: string, url?: string | URL | null) => {
+      if (typeof url === 'string') {
+        currentPath = url;
+      }
+    });
+
+    (global as any).document = {
+      getElementById: () => null,
+      getElementsByTagName: () => [],
+      createElement: () => ({}),
+      head: { appendChild: vi.fn() },
+    };
+
+    (global as any).history = {
+      pushState: pushStateSpy,
+      replaceState: replaceStateSpy,
+    };
+
+    (global as any).location = {
+      hash: '',
+    };
+
+    (global as any).window = {
+      location: {
+        get origin() {
+          return 'http://localhost:3000';
+        },
+        get href() {
+          return `http://localhost:3000${currentPath}`;
+        },
+        get pathname() {
+          return currentPath.split('?')[0].split('#')[0];
+        },
+        get search() {
+          const q = currentPath.indexOf('?');
+          return q === -1 ? '' : currentPath.slice(q).split('#')[0];
+        },
+        get hash() {
+          const h = currentPath.indexOf('#');
+          return h === -1 ? '' : currentPath.slice(h);
+        },
+      },
+      addEventListener: (event: string, listener: () => void) => {
+        if (event === 'popstate') popstateListeners.push(listener);
+      },
+    };
+
+    mockManifest.length = 0;
+    for (const k of Object.keys(mockPages)) delete mockPages[k];
+  });
+
+  afterEach(() => {
+    delete (global as any).window;
+    delete (global as any).document;
+    delete (global as any).history;
+    delete (global as any).location;
+    vi.restoreAllMocks();
+  });
+
+  it('loads route module and data via goto() before committing router.push() and router.replace()', async () => {
+    const order: string[] = [];
+    mockManifest.push({
+      path: '/about.tsx',
+      originalPath: '/about.tsx',
+      regexp: /^\/about$/,
+      params: [],
+      buildPath: 'client/about.js',
+      buildServerPath: 'server/about.mjs',
+    });
+    mockPages['/about.tsx'] = async () => {
+      order.push('load-module');
+      return { _page: () => null };
+    };
+    (global as any).fetch = vi.fn().mockResolvedValue({
+      json: async () => {
+        order.push('load-data');
+        return { props: { ok: true }, status: 200 };
+      },
+    });
+
+    const { router } = await import('../router');
+
+    const origPush = history.pushState;
+    history.pushState = function (...args: any[]) {
+      order.push('pushState');
+      return origPush.apply(history, args as any);
+    };
+
+    await router.push('/about');
+
+    expect(router.modules['/about.tsx']).toBeDefined();
+    expect(order.indexOf('load-module')).toBeLessThan(order.indexOf('pushState'));
+    expect(pushStateSpy).toHaveBeenCalledWith({}, '', '/about');
+
+    await router.replace('/about?tab=1');
+    expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/about?tab=1');
+  });
+
+  it('cancels stale in-flight navigation when a newer push starts', async () => {
+    let resolveSlow!: () => void;
+    const slowReady = new Promise<void>((r) => {
+      resolveSlow = r;
+    });
+
+    mockManifest.push(
+      {
+        path: '/slow.tsx',
+        originalPath: '/slow.tsx',
+        regexp: /^\/slow$/,
+        params: [],
+        buildPath: 'client/slow.js',
+        buildServerPath: 'server/slow.mjs',
+      },
+      {
+        path: '/fast.tsx',
+        originalPath: '/fast.tsx',
+        regexp: /^\/fast$/,
+        params: [],
+        buildPath: 'client/fast.js',
+        buildServerPath: 'server/fast.mjs',
+      },
+    );
+
+    mockPages['/slow.tsx'] = async () => {
+      await slowReady;
+      return { _page: () => 'slow' };
+    };
+    mockPages['/fast.tsx'] = async () => ({ _page: () => 'fast' });
+
+    (global as any).fetch = vi.fn().mockResolvedValue({
+      json: async () => ({ props: {}, status: 200 }),
+    });
+
+    const { router } = await import('../router');
+
+    const slowNav = router.push('/slow');
+    const fastNav = router.push('/fast');
+
+    await fastNav;
+    expect(currentPath).toBe('/fast');
+
+    resolveSlow();
+    await slowNav;
+
+    // Stale /slow navigation must not overwrite /fast
+    expect(currentPath).toBe('/fast');
+    expect(pushStateSpy).toHaveBeenCalledTimes(1);
+    expect(pushStateSpy).toHaveBeenCalledWith({}, '', '/fast');
+  });
+
+  it('loads target route on popstate before committing the new location', async () => {
+    let resolveBack!: () => void;
+    const backReady = new Promise<void>((r) => {
+      resolveBack = r;
+    });
+
+    mockManifest.push({
+      path: '/back.tsx',
+      originalPath: '/back.tsx',
+      regexp: /^\/back$/,
+      params: [],
+      buildPath: 'client/back.js',
+      buildServerPath: 'server/back.mjs',
+    });
+    mockPages['/back.tsx'] = async () => {
+      await backReady;
+      return { _page: () => 'back' };
+    };
+    (global as any).fetch = vi.fn().mockResolvedValue({
+      json: async () => ({ props: {}, status: 200 }),
+    });
+
+    const { router } = await import('../router');
+
+    // Simulate browser back button changing window.location before popstate fires
+    currentPath = '/back';
+    expect(popstateListeners.length).toBeGreaterThan(0);
+
+    for (const listener of popstateListeners) listener();
+
+    // Module not yet loaded
+    expect(router.modules['/back.tsx']).toBeUndefined();
+
+    resolveBack();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(router.modules['/back.tsx']).toBeDefined();
+  });
+});
