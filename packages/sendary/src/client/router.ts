@@ -10,9 +10,50 @@ import { DefaultError } from './components/_error';
 
 const isServerSide = typeof window === 'undefined';
 
-const staticManifest: Record<string, string | null> = isServerSide
-  ? {}
-  : JSON.parse(document.getElementById('__STATIC_MANIFEST__')?.innerText || '{}');
+let staticManifestCache: Record<string, string | null> | null = null;
+let staticManifestPromise: Promise<Record<string, string | null>> | null = null;
+
+function readInlinePageData(): { path: string; props: any } | null {
+  if (isServerSide) return null;
+  const el = document.getElementById('__SENDARY_DATA__');
+  if (!el?.textContent) return null;
+  try {
+    return JSON.parse(el.textContent);
+  } catch {
+    return null;
+  }
+}
+
+async function getStaticManifest(): Promise<Record<string, string | null>> {
+  if (staticManifestCache) return staticManifestCache;
+
+  if (!isServerSide) {
+    const legacyEl = document.getElementById('__STATIC_MANIFEST__');
+    if (legacyEl?.textContent) {
+      try {
+        staticManifestCache = JSON.parse(legacyEl.textContent);
+        return staticManifestCache!;
+      } catch {
+        // Fall through to fetch
+      }
+    }
+  }
+
+  if (!staticManifestPromise) {
+    staticManifestPromise = fetch('/data/manifest.json')
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((data) => {
+        staticManifestCache = data || {};
+        return staticManifestCache!;
+      })
+      .catch(() => {
+        staticManifestCache = {};
+        return staticManifestCache;
+      });
+  }
+
+  return staticManifestPromise;
+}
 
 declare global {
   interface Window {
@@ -28,6 +69,7 @@ export async function loadPageData(page: string): Promise<any> {
     return await res.json();
   }
 
+  const staticManifest = await getStaticManifest();
   const id = staticManifest[key];
 
   if (id === null) {
@@ -230,6 +272,13 @@ export class Router {
   constructor(routes: PageManifest[]) {
     this.hook = new EventTarget();
     this.routes = routes;
+
+    const inlineData = readInlinePageData();
+    if (inlineData && typeof inlineData.path === 'string') {
+      this.data.set(normalizeRouteKey(inlineData.path), {
+        props: inlineData.props ?? {},
+      });
+    }
   }
 
   async push(path: string): Promise<void> {

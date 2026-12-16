@@ -90,6 +90,9 @@ export async function createStaticProps(
     await writeFile(outStaticPage, JSON.stringify(staticProps));
   });
 
+  await mkdir(join(outdir, 'data'), { recursive: true });
+  await writeFile(join(outdir, 'data', 'manifest.json'), JSON.stringify(staticManifest));
+
   spinner.stop(
     `Static props generated. (${((performance.now() - startTime) / 1000).toFixed(2)}s)`,
   );

@@ -106,6 +106,9 @@ export default function Post({ props }: { props: { slug: string } }) {
 
     const homeHtml = readFileSync(join(outDir, 'index.html'), 'utf-8');
     expect(homeHtml).toContain('Hello Sendary E2E');
+    expect(homeHtml).toContain('id="__SENDARY_DATA__"');
+    expect(homeHtml).not.toContain('id="__STATIC_MANIFEST__"');
+    expect(existsSync(join(outDir, 'data', 'manifest.json'))).toBe(true);
 
     const pageMapMatch = homeHtml.match(/window\.__SENDARY_PAGEMAP__\s*=\s*(\{[^<]*\})/);
     expect(pageMapMatch).not.toBeNull();

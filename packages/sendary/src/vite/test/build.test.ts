@@ -60,6 +60,23 @@ describe('serverRendering', () => {
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
   });
+
+  it('inlines XSS-safe current page props in __SENDARY_DATA__ without embedding __STATIC_MANIFEST__ (PERF-02)', () => {
+    const html = serverRendering(DummyPage, {
+      Layout: ({ children }: any) => children,
+      props: { props: { msg: '</script><script>alert(1)</script>' } },
+      template: '<html><head></head><body><div id="_app"></div></body></html>',
+      cssFiles: [],
+      staticManifest: { '/': 'home', '/other': 'other' },
+      path: '/',
+      scripts: [],
+    });
+
+    expect(html).toContain('id="__SENDARY_DATA__"');
+    expect(html).not.toContain('id="__STATIC_MANIFEST__"');
+    expect(html).toContain('\\u003c/script\\u003e');
+    expect(html).not.toContain('</script><script>alert(1)</script>');
+  });
 });
 
 describe('collectCssFiles', () => {

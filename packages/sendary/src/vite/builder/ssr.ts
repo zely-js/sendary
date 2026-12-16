@@ -14,7 +14,7 @@ import { compilePages } from '~/core/routing';
 import { changeExtension } from '~/utils/path';
 import { Spinner } from '~/utils/spinner';
 import { getUniqueArray } from '~/utils/array';
-import { normalizeRouteKey } from '~/utils/url';
+import { escapeJsonForHtml, normalizeRouteKey } from '~/utils/url';
 import { resetIslandCounter } from '~/components/Island';
 import { SendaryErrorComponent, SendaryLayout, SendaryPage } from '../type';
 
@@ -131,8 +131,12 @@ export const serverRendering = (
     insert.push(`<link rel="modulepreload" href="/${script}"></link>`);
   }
 
+  const inlinePayload = {
+    path: normalizeRouteKey(path),
+    props: (props as any)?.props ?? {},
+  };
   insert.push(
-    `<script id="__STATIC_MANIFEST__" type="application/json">${JSON.stringify(staticManifest)}</script>`,
+    `<script id="__SENDARY_DATA__" type="application/json">${escapeJsonForHtml(inlinePayload)}</script>`,
   );
 
   const currentPageData = staticManifest[normalizeRouteKey(path)];
