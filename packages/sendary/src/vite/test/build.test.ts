@@ -6,6 +6,8 @@ import React from 'react';
 import { Manifest } from 'vite';
 
 import { collectCssFiles, parsePathname, serverRendering } from '~/vite/builder/ssr';
+import { replaceParamsInRoute } from '~/vite/builder/shared';
+import { normalizeRouteKey } from '~/utils/url';
 import { Island } from '~/components/Island';
 import { DefaultError } from '~/client/components/_error';
 import { createBuildSummary, sendaryBuild } from '~/vite/build';
@@ -30,7 +32,7 @@ describe('serverRendering', () => {
       props: { props: { msg: 'SSR' } },
       template,
       cssFiles: ['style.css'],
-      staticManifest: { '_index.json': 'initial-page-data' },
+      staticManifest: { '/index': 'initial-page-data' },
       path: '/index',
       scripts: ['client.js'],
     });
@@ -80,10 +82,28 @@ describe('collectCssFiles', () => {
   });
 });
 
-describe('parse pathname', () => {
+describe('parse pathname & route normalization (IMP-04)', () => {
   it('should parse pathname return consistent url', () => {
+    expect(parsePathname('/')).toBe('/');
     expect(parsePathname('/a')).toBe('/a');
     expect(parsePathname('/a/')).toBe('/a');
+  });
+
+  it('prevents underscore collisions and preserves case in normalizeRouteKey', () => {
+    expect(normalizeRouteKey('/foo_bar')).toBe('/foo_bar');
+    expect(normalizeRouteKey('/foo/bar')).toBe('/foo/bar');
+    expect(normalizeRouteKey('/foo_bar')).not.toBe(normalizeRouteKey('/foo/bar'));
+    expect(normalizeRouteKey('/post/HelloWorld/')).toBe('/post/HelloWorld');
+    expect(normalizeRouteKey('/')).toBe('/');
+  });
+
+  it('preserves dots inside dynamic params in replaceParamsInRoute', () => {
+    expect(replaceParamsInRoute('/users/[id].tsx', { id: 'john.doe' })).toBe(
+      '/users/john.doe',
+    );
+    expect(replaceParamsInRoute('/users/[id]/index.tsx', { id: 'v1.2.3' })).toBe(
+      '/users/v1.2.3',
+    );
   });
 });
 
@@ -100,8 +120,8 @@ describe('createBuildSummary', () => {
       await writeFile(join(outdir, 'data', 'home.json'), '{"title":"Home"}');
 
       const summary = createBuildSummary(outdir, {
-        '_.json': 'home',
-        '[layout].json': null,
+        '/': 'home',
+        '[layout]': null,
       });
 
       expect(summary).toContain('HTML');

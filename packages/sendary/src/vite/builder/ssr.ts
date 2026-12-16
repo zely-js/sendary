@@ -13,6 +13,7 @@ import { compilePages } from '~/core/routing';
 import { changeExtension } from '~/utils/path';
 import { Spinner } from '~/utils/spinner';
 import { getUniqueArray } from '~/utils/array';
+import { normalizeRouteKey } from '~/utils/url';
 import { resetIslandCounter } from '~/components/Island';
 import { SendaryErrorComponent, SendaryLayout, SendaryPage } from '../type';
 
@@ -31,11 +32,7 @@ interface SSRProps {
 }
 
 export function parsePathname(url: string) {
-  let { pathname } = new URL(url, 'http://localhost/');
-
-  if (pathname.endsWith('/')) pathname = pathname.slice(0, -1);
-
-  return pathname;
+  return normalizeRouteKey(url);
 }
 
 function collectChunkFiles(
@@ -84,7 +81,7 @@ function readStaticProps(
   staticManifest: Record<string, string | null>,
   route: string,
 ) {
-  const key = route.replace(/\//g, '_') + '.json';
+  const key = normalizeRouteKey(route);
   const file = changeExtension(
     join(outdir, 'data', staticManifest[key] || '_empty'),
     '.json',
@@ -134,7 +131,7 @@ export const serverRendering = (
     `<script id="__STATIC_MANIFEST__" type="application/json">${JSON.stringify(staticManifest)}</script>`,
   );
 
-  const currentPageData = staticManifest[path.replace(/\//g, '_') + '.json'];
+  const currentPageData = staticManifest[normalizeRouteKey(path)];
   if (currentPageData) {
     insert.push(
       `<link rel="preload" href="/data/${currentPageData}.json" as="fetch"></link>`,
@@ -148,10 +145,10 @@ export const serverRendering = (
         break;
 
       case 'preload-data-link': {
-        const page = parsePathname(head.data).replace(/\//g, '_') + '.json';
-        if (staticManifest[page]) {
+        const pageKey = normalizeRouteKey(head.data);
+        if (staticManifest[pageKey]) {
           insert.push(
-            `<link rel="preload" href="/data/${staticManifest[page]}.json" as="fetch"></link>`,
+            `<link rel="preload" href="/data/${staticManifest[pageKey]}.json" as="fetch"></link>`,
           );
         } else {
           insert.push(`<!--${head.data}-->`);

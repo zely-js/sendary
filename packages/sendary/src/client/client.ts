@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 
 import { router, usePathname, useSearchQuery } from '$sendary-router';
 import { matchUrlToRoute } from '~/utils/params';
-import { prettyURL } from '~/utils/url';
+import { normalizeRouteKey } from '~/utils/url';
 import { hide, show } from './overlay';
 import ErrorBoundary, { ErrorBoundaryProps } from './components/error';
 
@@ -11,8 +11,8 @@ function App() {
   const isFirstRender = useRef(true);
   const location = usePathname();
   const search = useSearchQuery();
-  const url = decodeURIComponent(new URL(location, window.location.origin).pathname);
-  const pageData = router.data.get(prettyURL(url).toLowerCase());
+  const url = normalizeRouteKey(new URL(location, window.location.origin).pathname);
+  const pageData = router.data.get(url);
   const page = router.findPage(url);
   const Layout = router.layout._page;
   const rootElement = document.getElementById('_app');

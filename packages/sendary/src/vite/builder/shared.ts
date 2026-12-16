@@ -4,19 +4,19 @@ export function replaceParamsInRoute(
   route: string,
   params: { [key: string]: string },
 ): string {
-  let result = route;
+  // Strip file extension and trailing /index BEFORE substituting param values
+  // so dots inside param values (e.g. "john.doe") are preserved.
+  let result = route.replace(/\.[^/.]+$/, '');
+  result = result.replace(/\/index$/, '') || '/';
 
   const paramRegex = /\[([^\]]+)\]/g;
 
   result = result.replace(paramRegex, (match, paramName) => {
     const value = params[paramName];
-    return value || match;
+    return value !== undefined && value !== '' ? value : match;
   });
-  result = result.replace(/\.[^/.]+$/, '');
 
-  result = result.replace(/\/index$/, '') || '/';
-
-  return result;
+  return result || '/';
 }
 
 export async function getStaticParams(

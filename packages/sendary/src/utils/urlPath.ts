@@ -1,5 +1,9 @@
 import { RouteResult } from '$sendary-router';
 
+function escapeRegExp(segment: string): string {
+  return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function convertToRegex(path: string): RouteResult {
   const params: string[] = [];
 
@@ -21,7 +25,7 @@ export function convertToRegex(path: string): RouteResult {
       params.push(paramName);
       return '([^/]+)';
     }
-    return part;
+    return escapeRegExp(part);
   });
 
   const regexString = `^/${regexParts.join('/')}/?$`;

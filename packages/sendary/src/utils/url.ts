@@ -1,3 +1,32 @@
+export function normalizeRouteKey(input: string): string {
+  if (!input || input === '.' || input === '/') {
+    return '/';
+  }
+
+  let pathname = input;
+  try {
+    pathname = new URL(input, 'http://localhost').pathname;
+  } catch {
+    pathname = input.split('?')[0].split('#')[0];
+  }
+
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    // Keep original pathname if malformed percent-encoding
+  }
+
+  if (!pathname.startsWith('/')) {
+    pathname = `/${pathname}`;
+  }
+
+  if (pathname.length > 1 && pathname.endsWith('/')) {
+    pathname = pathname.slice(0, -1);
+  }
+
+  return pathname || '/';
+}
+
 export function prettyURL(path: string): string {
   if (path === '.') {
     path = '';

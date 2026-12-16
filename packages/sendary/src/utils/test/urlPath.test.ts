@@ -31,4 +31,12 @@ describe('convertToRegex', () => {
     expect(regex.test('/contact')).toBe(false);
     expect(regex.test('/blog/hello')).toBe(false);
   });
+
+  it('escapes regex metacharacters in static path segments (IMP-04)', () => {
+    const { regex } = convertToRegex('/v1.0/docs+faq.tsx');
+
+    expect(regex.test('/v1.0/docs+faq')).toBe(true);
+    expect(regex.test('/v1X0/docs+faq')).toBe(false);
+    expect(regex.test('/v1.0/docsfaq')).toBe(false);
+  });
 });

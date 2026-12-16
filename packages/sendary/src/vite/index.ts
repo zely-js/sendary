@@ -16,7 +16,7 @@ import {
   PAGE_STATIC_PARAMS_FUNCTION,
 } from '~/compiler/constants';
 import { scanDirectory } from '~/utils/fs';
-import { encodeJSON, prettyURL } from '~/utils/url';
+import { encodeJSON, normalizeRouteKey } from '~/utils/url';
 import { convertToRegex } from '~/utils/urlPath';
 import { findPage as findPageDev } from '~/utils/find';
 
@@ -256,17 +256,17 @@ export function sendary(options?: BaseConfig): Plugin[] {
             const clientURL = new URL(page, 'http://localhost');
 
             const pageManifest = findPage(page);
-            const prettyPathname = prettyURL(decodeURIComponent(clientURL.pathname));
+            const routeKey = normalizeRouteKey(clientURL.pathname);
 
             res.setHeader('Content-Type', 'application/json');
 
             if (!pageManifest?.buildServerPath)
               return res.end(JSON.stringify({ props: {}, status: 404 }));
 
-            if (_server_props.has(prettyPathname)) {
+            if (_server_props.has(routeKey)) {
               return res.end(
                 JSON.stringify({
-                  props: _server_props.get(prettyPathname),
+                  props: _server_props.get(routeKey),
                   status: 200,
                   cached: true,
                 }),
@@ -303,7 +303,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
                   params,
                 });
               }
-              _server_props.set(prettyPathname, data);
+              _server_props.set(routeKey, data);
               res.end(JSON.stringify({ props: data, status: 200 }));
               debug(`Request ended "${page}"`);
             } catch (e) {

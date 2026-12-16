@@ -5,9 +5,9 @@ import { pathToFileURL } from 'node:url';
 
 import { PAGE_STATIC_DATA_FUNCTION } from '~/compiler/constants';
 import { compilePages } from '~/core/routing';
-import { changeExtension } from '~/utils/path';
 import { randomString16 } from '~/utils/random';
 import { Spinner } from '~/utils/spinner';
+import { normalizeRouteKey } from '~/utils/url';
 
 import { getStaticParams, replaceParamsInRoute } from './shared';
 
@@ -41,12 +41,15 @@ export async function createStaticProps(
 
     for (const params of paramsList ?? [null]) {
       const originalURL = replaceParamsInRoute(pageName, params ?? {});
-      const outfile = changeExtension(originalURL, '.json').replace(/\//g, '_');
+      const routeKey =
+        pageName === '[layout]' || pageName === '[error]'
+          ? pageName
+          : normalizeRouteKey(originalURL);
 
       spinner.message = `Generating static data - ${originalURL}`;
 
       if (!data[PAGE_STATIC_DATA_FUNCTION]) {
-        staticManifest[outfile] = null;
+        staticManifest[routeKey] = null;
         continue;
       }
 
@@ -55,7 +58,7 @@ export async function createStaticProps(
 
       mkdirSync(dirname(outStaticPage), { recursive: true });
 
-      staticManifest[outfile] = random;
+      staticManifest[routeKey] = random;
 
       const staticProps = params
         ? await data[PAGE_STATIC_DATA_FUNCTION]({ params })

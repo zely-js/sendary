@@ -26,7 +26,11 @@ function formatFilesize(bytes: number) {
 }
 
 function getStaticRoute(staticFile: string) {
-  const route = staticFile.slice(0, -extname(staticFile).length).replace(/_/g, '/');
+  if (staticFile.startsWith('/')) {
+    return staticFile;
+  }
+  const ext = extname(staticFile);
+  const route = (ext ? staticFile.slice(0, -ext.length) : staticFile).replace(/_/g, '/');
   return route === '/' ? '/' : route || '/';
 }
 

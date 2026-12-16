@@ -2,7 +2,7 @@ import { PAGES_MANIFEST as manifest, PageManifest } from '$sendary-manifest';
 import pages from '$sendary-pages';
 import React from 'react';
 import { isSamePathClient, removeExtension } from '~/utils/clientPath';
-import { prettyURL } from '~/utils/url';
+import { normalizeRouteKey } from '~/utils/url';
 import { matchUrlToRoute } from '~/utils/params';
 import { findPage as findPageDev } from '~/utils/find';
 import { DefaultLayout } from './components/_layout.';
@@ -21,12 +21,14 @@ declare global {
 }
 
 export async function loadPageData(page: string): Promise<any> {
+  const key = normalizeRouteKey(page);
+
   if (import.meta.env.DEV) {
-    const res = await fetch(`/.sendary/__page_data?page=${page}`);
+    const res = await fetch(`/.sendary/__page_data?page=${encodeURIComponent(key)}`);
     return await res.json();
   }
 
-  const id = staticManifest[page.replace(/\//g, '_') + '.json'];
+  const id = staticManifest[key];
 
   if (id === null) {
     return { props: {} };
@@ -275,9 +277,9 @@ export class Router {
   }
 
   async prefetch(url: string) {
-    const key = prettyURL(url);
+    const key = normalizeRouteKey(url);
     if (this.data.has(key)) return;
-    this.data.set(key, await loadPageData(url));
+    this.data.set(key, await loadPageData(key));
   }
 
   getHref(page: PageManifest): string | undefined {
@@ -338,16 +340,14 @@ export class Router {
   }
 
   findPage(url: string) {
-    return findPageDev(url.toLowerCase(), this.routes);
+    return findPageDev(normalizeRouteKey(url), this.routes);
   }
 
   async goto(href: string) {
     this.hook.dispatchEvent(new Event('load:start'));
 
-    const url = decodeURIComponent(
-      new URL(href, window.location.origin).pathname,
-    ).toLowerCase();
-    const page = this.findPage(url);
+    const key = normalizeRouteKey(new URL(href, window.location.origin).pathname);
+    const page = this.findPage(key);
 
     if (!page) {
       await Promise.all([this.loadLayout(), this.loadError()]);
@@ -355,7 +355,6 @@ export class Router {
       return;
     }
 
-    const key = prettyURL(url);
     const pageModule = this.loadedModules.has(page.path)
       ? Promise.resolve(this.loadedModules.get(page.path))
       : pages[page.path]().then((module) => {
@@ -364,7 +363,7 @@ export class Router {
         });
     const data = this.data.has(key)
       ? Promise.resolve(this.data.get(key))
-      : loadPageData(url).then((pageData) => {
+      : loadPageData(key).then((pageData) => {
           this.data.set(key, pageData);
           return pageData;
         });
