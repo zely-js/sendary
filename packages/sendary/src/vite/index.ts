@@ -24,7 +24,7 @@ import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/u
 import { findPage as findPageDev } from '~/utils/find';
 
 import { sendaryBuild, SharedBuildState } from './build';
-import { ServerModule } from './type';
+import { isNotFoundResult, isRedirectResult, ServerModule } from './type';
 import { changeExtension, isSamePath, normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
 import {
@@ -479,8 +479,24 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
               if (serverModule[PAGE_STATIC_DATA_FUNCTION]) {
                 data = await serverModule[PAGE_STATIC_DATA_FUNCTION]({
-                  params,
+                  params: params ?? {},
+                  pathname: routeKey,
+                  mode: 'development',
                 });
+
+                if (isNotFoundResult(data)) {
+                  return res.end(JSON.stringify({ props: {}, status: 404 }));
+                }
+
+                if (isRedirectResult(data)) {
+                  return res.end(
+                    JSON.stringify({
+                      props: {},
+                      status: data.redirect.status ?? 307,
+                      redirect: data.redirect.destination,
+                    }),
+                  );
+                }
               }
               _server_props.set(routeKey, data);
               res.end(JSON.stringify({ props: data, status: 200 }));

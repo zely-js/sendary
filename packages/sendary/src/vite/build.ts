@@ -102,6 +102,11 @@ export function sendaryBuild(
 
   const pageMap: Record<string, string> = {};
   const paramsCache = new Map<string, Record<string, string>[] | null>();
+  const notFoundRoutes = new Set<string>();
+  const redirects = new Map<
+    string,
+    { destination: string; status?: 301 | 302 | 307 | 308 }
+  >();
 
   let pages: Awaited<ReturnType<typeof compilePages>>;
   let vite: ViteDevServer;
@@ -208,6 +213,8 @@ export function sendaryBuild(
       staticManifest = await createStaticProps(pages, viteConfig.build.outDir, {
         paramsCache,
         concurrency: compilerOptions.buildConcurrency,
+        notFoundRoutes,
+        redirects,
       });
       generatePageMap(bundle);
     },
@@ -250,6 +257,8 @@ export function sendaryBuild(
           concurrency: compilerOptions.buildConcurrency,
           base: viteConfig.base,
           trailingSlash: baseConfig.trailingSlash,
+          notFoundRoutes,
+          redirects,
           onRoutesResolved: baseConfig.onRoutesResolved,
           onPageRendered: baseConfig.onPageRendered,
         },

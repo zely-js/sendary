@@ -9,6 +9,7 @@ import { randomString16 } from '~/utils/random';
 import { Spinner } from '~/utils/spinner';
 import { normalizeRouteKey } from '~/utils/url';
 import { isSpecialRouteKey } from '~/utils/urlPath';
+import { isNotFoundResult, isRedirectResult, RedirectResult } from '../type';
 
 import {
   getDefaultConcurrency,
@@ -27,6 +28,8 @@ export async function createStaticProps(
   options?: {
     paramsCache?: Map<string, Record<string, string>[] | null>;
     concurrency?: number;
+    notFoundRoutes?: Set<string>;
+    redirects?: Map<string, RedirectResult['redirect']>;
   },
 ) {
   const startTime = performance.now();
@@ -81,16 +84,28 @@ export async function createStaticProps(
       return;
     }
 
+    const staticProps = await data[PAGE_STATIC_DATA_FUNCTION]({
+      params: params ?? {},
+      pathname: routeKey,
+      mode: 'production',
+    });
+
+    if (isNotFoundResult(staticProps)) {
+      options?.notFoundRoutes?.add(routeKey);
+      return;
+    }
+
+    if (isRedirectResult(staticProps)) {
+      options?.redirects?.set(routeKey, staticProps.redirect);
+      return;
+    }
+
     const random = randomString16();
     const outStaticPage = join(outdir, 'data', `${random}.json`);
 
     await mkdir(dirname(outStaticPage), { recursive: true });
 
     staticManifest[routeKey] = random;
-
-    const staticProps = params
-      ? await data[PAGE_STATIC_DATA_FUNCTION]({ params })
-      : await data[PAGE_STATIC_DATA_FUNCTION]();
 
     await writeFile(outStaticPage, JSON.stringify(staticProps));
   });

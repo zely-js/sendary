@@ -8,16 +8,69 @@ import {
  * Passed to `getStaticProps` while a page is generated.
  * https://sendary.vercel.app/docs/static-props
  */
-export interface StaticPropsContext {
-  params: Record<string, string>;
+export interface StaticPropsContext<ParamsType = Record<string, any>> {
+  params: ParamsType;
+  pathname: string;
+  mode: 'development' | 'production';
+}
+
+export interface NotFoundResult {
+  __sendary_result?: 'notFound';
+  notFound: true;
+}
+
+export interface RedirectResult {
+  __sendary_result?: 'redirect';
+  redirect: {
+    destination: string;
+    status?: 301 | 302 | 307 | 308;
+  };
+}
+
+export function notFound(): NotFoundResult {
+  return { __sendary_result: 'notFound', notFound: true };
+}
+
+export function redirect(
+  destination: string,
+  status: 301 | 302 | 307 | 308 = 307,
+): RedirectResult {
+  return { __sendary_result: 'redirect', redirect: { destination, status } };
+}
+
+export function isNotFoundResult(value: unknown): value is NotFoundResult {
+  return Boolean(value && typeof value === 'object' && (value as any).notFound === true);
+}
+
+export function isRedirectResult(value: unknown): value is RedirectResult {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      (value as any).redirect &&
+      typeof (value as any).redirect.destination === 'string',
+  );
 }
 
 export type StaticParamsOutput<T> = Array<T>;
 
-export type StaticPropsFC<T = any> = (ctx: StaticPropsContext) => Promise<T> | T;
-export type StaticParamsFC<T = Record<string, string>> = () =>
+export type StaticPropsFC<T = any, ParamsType = Record<string, any>> = (
+  ctx: StaticPropsContext<ParamsType>,
+) => Promise<T | NotFoundResult | RedirectResult> | T | NotFoundResult | RedirectResult;
+
+export type StaticParamsFC<T = Record<string, any>> = () =>
   | Promise<StaticParamsOutput<T>>
   | StaticParamsOutput<T>;
+
+export function defineStaticProps<T, ParamsType = Record<string, any>>(
+  fn: StaticPropsFC<T, ParamsType>,
+): StaticPropsFC<T, ParamsType> {
+  return fn;
+}
+
+export type InferStaticProps<T extends (...args: any[]) => any> = Exclude<
+  Awaited<ReturnType<T>>,
+  NotFoundResult | RedirectResult
+>;
 
 export type ServerModule = {
   [PAGE_STATIC_DATA_FUNCTION]: StaticPropsFC;

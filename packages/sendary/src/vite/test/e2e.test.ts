@@ -6,7 +6,13 @@ import react from '@vitejs/plugin-react';
 import { build, createServer } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { sendary } from '~/vite';
+import {
+  defineStaticProps,
+  InferStaticProps,
+  notFound,
+  redirect,
+  sendary,
+} from '~/index';
 
 describe('sendary Vite E2E integration (QUAL-02)', () => {
   const originalCwd = process.cwd();
@@ -317,5 +323,75 @@ export default function Post({ props }: { props: { slug: string } }) {
     const homeHtml = readFileSync(join(outDir, 'index.html'), 'utf-8');
     expect(homeHtml).toContain('Custom PagesDir');
     expect(homeHtml).toContain('<!--hook-injected-->');
+  }, 30000);
+
+  it('supports getStaticProps context metadata, notFound(), redirect(), and typed helpers (FEAT-06)', async () => {
+    const sampleLoader = defineStaticProps(async (ctx) => {
+      if (ctx.pathname === '/missing') return notFound();
+      if (ctx.pathname === '/old') return redirect('/new', 301);
+      return { title: 'Loaded', mode: ctx.mode };
+    });
+    type SampleProps = InferStaticProps<typeof sampleLoader>;
+    const checkType: SampleProps = { title: 'ok', mode: 'production' };
+    expect(checkType.title).toBe('ok');
+    expect(
+      await sampleLoader({ params: {}, pathname: '/missing', mode: 'production' }),
+    ).toMatchObject({ notFound: true });
+    expect(
+      await sampleLoader({ params: {}, pathname: '/old', mode: 'production' }),
+    ).toMatchObject({ redirect: { destination: '/new', status: 301 } });
+
+    fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-feat06-'));
+    await mkdir(join(fixtureDir, 'pages'), { recursive: true });
+    await writeFile(
+      join(fixtureDir, 'package.json'),
+      JSON.stringify({ name: 'sendary-feat06-fixture', private: true, type: 'module' }),
+    );
+    await writeFile(join(fixtureDir, 'yarn.lock'), '');
+    await writeFile(
+      join(fixtureDir, 'index.html'),
+      `<!DOCTYPE html><html><head></head><body>%body%<script type="module" src="/.sendary/client.js"></script></body></html>`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', 'index.tsx'),
+      `export function getStaticProps(ctx: any) {
+  return { seenPathname: ctx.pathname, seenMode: ctx.mode };
+}
+export default function Home({ props }: any) {
+  return <main>{props.seenPathname}|{props.seenMode}</main>;
+}`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', 'unpublished.tsx'),
+      `export function getStaticProps() {
+  return { notFound: true };
+}
+export default function Unpublished() { return <main>Nope</main>; }`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', 'legacy.tsx'),
+      `export function getStaticProps() {
+  return { redirect: { destination: '/modern', status: 301 } };
+}
+export default function Legacy() { return <main>Legacy</main>; }`,
+    );
+
+    process.chdir(fixtureDir);
+
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [react(), ...sendary()],
+    });
+
+    const outDir = join(fixtureDir, 'dist');
+    const homeHtml = readFileSync(join(outDir, 'index.html'), 'utf-8');
+    expect(homeHtml).toContain('"seenPathname":"/"');
+    expect(homeHtml).toContain('"seenMode":"production"');
+    expect(existsSync(join(outDir, 'unpublished', 'index.html'))).toBe(false);
+    expect(existsSync(join(outDir, 'legacy', 'index.html'))).toBe(true);
+    const redirectHtml = readFileSync(join(outDir, 'legacy', 'index.html'), 'utf-8');
+    expect(redirectHtml).toContain('http-equiv="refresh" content="0;url=/modern"');
   }, 30000);
 });

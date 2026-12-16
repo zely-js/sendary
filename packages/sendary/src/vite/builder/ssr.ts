@@ -19,7 +19,12 @@ import { isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { resetIslandCounter } from '~/components/Island';
 import { runWithSSRContext, SSRRenderContext } from '~/ssr/context';
 import { TrailingSlashPolicy } from '~/config/types';
-import { SendaryErrorComponent, SendaryLayout, SendaryPage } from '../type';
+import {
+  RedirectResult,
+  SendaryErrorComponent,
+  SendaryLayout,
+  SendaryPage,
+} from '../type';
 import { withBase } from './seo';
 
 import {
@@ -217,6 +222,29 @@ export const serverRendering = (
  * Renders every compiled page to HTML and writes the static output.
  * https://sendary.vercel.app/docs/build-app
  */
+function renderRedirectHtml(destination: string): string {
+  const escapedAttr = destination
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const escapedJson = escapeJsonForHtml(destination);
+  return `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="refresh" content="0;url=${escapedAttr}" />
+    <link rel="canonical" href="${escapedAttr}" />
+    <title>Redirecting...</title>
+  </head>
+  <body>
+    <p>Redirecting to <a href="${escapedAttr}">${escapedAttr}</a>...</p>
+    <script>window.location.replace(${escapedJson});</script>
+  </body>
+</html>
+`;
+}
+
 export async function createStaticHTML(
   pages: Awaited<ReturnType<typeof compilePages>>,
   outdir: string,
@@ -229,6 +257,8 @@ export async function createStaticHTML(
     concurrency?: number;
     base?: string;
     trailingSlash?: TrailingSlashPolicy;
+    notFoundRoutes?: Set<string>;
+    redirects?: Map<string, RedirectResult['redirect']>;
     onRoutesResolved?: (routes: string[]) => void | Promise<void>;
     onPageRendered?: (ctx: {
       route: string;
@@ -334,12 +364,25 @@ export async function createStaticHTML(
 
     for (const params of paramsList ?? [null]) {
       const route = replaceParamsInRoute(pageName, params ?? {});
+      const routeKey = normalizeRouteKey(route);
+
+      if (options?.notFoundRoutes?.has(routeKey)) {
+        continue;
+      }
+
       const outStaticPage = getHtmlOutput(
         outdir,
         route,
         Boolean(paramsList),
         options?.trailingSlash,
       );
+
+      const redirectInfo = options?.redirects?.get(routeKey);
+      if (redirectInfo) {
+        await mkdir(dirname(outStaticPage), { recursive: true });
+        await writeFile(outStaticPage, renderRedirectHtml(redirectInfo.destination));
+        continue;
+      }
 
       renderTasks.push({
         Client,
