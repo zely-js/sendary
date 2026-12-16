@@ -217,4 +217,30 @@ describe('client router navigation (IMP-02)', () => {
 
     expect(router.modules['/back.tsx']).toBeDefined();
   });
+
+  it('deduplicates concurrent in-flight prefetch requests for the same URL (PERF-03)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () => resolve({ json: async () => ({ props: { ok: true }, status: 200 }) }),
+              10,
+            ),
+          ),
+      );
+    (global as any).fetch = fetchMock;
+
+    const { router } = await import('../router');
+
+    await Promise.all([
+      router.prefetch('/dedupe'),
+      router.prefetch('/dedupe/'),
+      router.prefetch('/dedupe'),
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(router.data.get('/dedupe')).toEqual({ props: { ok: true }, status: 200 });
+  });
 });

@@ -1,12 +1,18 @@
 import React from 'react';
 
+export type LinkPrefetchStrategy = boolean | 'hover' | 'viewport' | 'eager';
+
 type AnchorBaseProps = Omit<React.ComponentPropsWithoutRef<'a'>, 'href' | 'onClick'> & {
   href: string;
 
   /**
-   * Fetch the target page's data before navigating. Enabled by default.
+   * Controls when the target page's data is prefetched.
+   * - `'hover'` / `true` (default): prefetch on mouse enter or focus
+   * - `'viewport'`: prefetch when link enters the viewport
+   * - `'eager'`: prefetch on mount
+   * - `false`: disable prefetching
    */
-  prefetch?: boolean;
+  prefetch?: LinkPrefetchStrategy;
   /**
    * Preload the target page's data during SSR.
    */
@@ -30,7 +36,9 @@ function isExternal(url: string): boolean {
 export function Link({
   href,
   onClick,
-  prefetch,
+  onMouseEnter,
+  onFocus,
+  prefetch = 'hover',
   preload,
   children,
   ...props
@@ -47,21 +55,75 @@ export function Link({
     );
   }
 
-  const useRouter = window._sendary_useRouter;
-  const sendaryRouter = window._sendary_router;
-  const router = useRouter();
+  const strategy = prefetch === true ? 'hover' : prefetch;
 
-  if (!isExternal(href) && prefetch !== false) {
+  const triggerPrefetch = () => {
+    if (strategy === false || isExternal(href)) return;
+    const sendaryRouter = window._sendary_router;
     const url = new URL(href, window.location.origin);
     if (!sendaryRouter?.findPage || sendaryRouter.findPage(url.pathname)) {
       sendaryRouter?.prefetch?.(url.pathname);
     }
-  }
+  };
+
+  let observer: IntersectionObserver | null = null;
+  const attachRef =
+    strategy === 'viewport' || strategy === 'eager'
+      ? (el: HTMLAnchorElement | null) => {
+          observer?.disconnect();
+          observer = null;
+          if (!el || isExternal(href)) return;
+
+          if (strategy === 'eager') {
+            triggerPrefetch();
+            return;
+          }
+
+          if (typeof IntersectionObserver === 'undefined') {
+            triggerPrefetch();
+            return;
+          }
+
+          observer = new IntersectionObserver(
+            (entries) => {
+              if (entries.some((entry) => entry.isIntersecting)) {
+                observer?.disconnect();
+                observer = null;
+                triggerPrefetch();
+              }
+            },
+            { rootMargin: '200px' },
+          );
+          observer.observe(el);
+        }
+      : undefined;
+
+  const handleMouseEnter = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    onMouseEnter?.(e);
+    if (strategy === 'hover') {
+      triggerPrefetch();
+    }
+  };
+
+  const handleFocus = (e: React.FocusEvent<HTMLAnchorElement>) => {
+    onFocus?.(e);
+    if (strategy === 'hover') {
+      triggerPrefetch();
+    }
+  };
 
   const handleClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented) return;
 
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || props.target === '_blank') {
+    if (
+      (typeof e.button === 'number' && e.button !== 0) ||
+      props.download ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      props.target === '_blank'
+    ) {
       return;
     }
 
@@ -76,18 +138,38 @@ export function Link({
       return;
     }
 
-    if (onClick) {
-      await onClick(e);
-      if (e.defaultPrevented) return;
-    }
-
     if (isExternal(href)) {
+      if (onClick) {
+        await onClick(e);
+        if (e.defaultPrevented) return;
+      }
       window.location.href = href;
       return;
     }
 
+    // Prevent native navigation synchronously before awaiting any async work
+    let onClickPromise: Promise<void> | void;
+    if (onClick) {
+      onClickPromise = onClick(e);
+      if (e.defaultPrevented) return;
+    }
+
     e.preventDefault();
     e.stopPropagation();
+
+    if (onClickPromise instanceof Promise) {
+      await onClickPromise;
+      if (e.defaultPrevented) return;
+    }
+
+    const sendaryRouter = window._sendary_router;
+    const navigatePush = (path: string) => {
+      if (window._sendary_useRouter) {
+        const r = window._sendary_useRouter();
+        if (r?.push) return r.push(path);
+      }
+      return sendaryRouter?.push?.(path);
+    };
 
     const page = sendaryRouter?.findPage?.(target.pathname);
 
@@ -98,14 +180,14 @@ export function Link({
           if (sendaryRouter) {
             await sendaryRouter.goto(target.pathname);
           }
-          router?.push(target.pathname + target.search + target.hash);
+          await navigatePush(target.pathname + target.search + target.hash);
           return;
         }
       } catch {
         if (sendaryRouter) {
           await sendaryRouter.goto(target.pathname);
         }
-        router?.push(target.pathname + target.search + target.hash);
+        await navigatePush(target.pathname + target.search + target.hash);
         return;
       }
 
@@ -116,11 +198,18 @@ export function Link({
     if (sendaryRouter) {
       await sendaryRouter.goto(target.pathname);
     }
-    router?.push(target.pathname + target.search + target.hash);
+    await navigatePush(target.pathname + target.search + target.hash);
   };
 
   return (
-    <a {...props} href={href} onClick={handleClick}>
+    <a
+      {...props}
+      ref={attachRef}
+      href={href}
+      onClick={handleClick}
+      onMouseEnter={handleMouseEnter}
+      onFocus={handleFocus}
+    >
       {children}
     </a>
   );

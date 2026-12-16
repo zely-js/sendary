@@ -263,6 +263,8 @@ export class Router {
 
   data: Map<string, any> = new Map();
 
+  inFlightData: Map<string, Promise<any>> = new Map();
+
   loadedModules: Map<string, any> = new Map();
 
   hook: EventTarget;
@@ -325,10 +327,32 @@ export class Router {
     historyStore.commit();
   }
 
+  private fetchPageDataDeduped(key: string): Promise<any> {
+    if (this.data.has(key)) {
+      return Promise.resolve(this.data.get(key));
+    }
+
+    const existing = this.inFlightData.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = loadPageData(key)
+      .then((pageData) => {
+        this.data.set(key, pageData);
+        return pageData;
+      })
+      .finally(() => {
+        this.inFlightData.delete(key);
+      });
+
+    this.inFlightData.set(key, promise);
+    return promise;
+  }
+
   async prefetch(url: string) {
     const key = normalizeRouteKey(url);
-    if (this.data.has(key)) return;
-    this.data.set(key, await loadPageData(key));
+    await this.fetchPageDataDeduped(key);
   }
 
   getHref(page: PageManifest): string | undefined {
@@ -410,12 +434,7 @@ export class Router {
           this.loadedModules.set(page.path, module);
           return module;
         });
-    const data = this.data.has(key)
-      ? Promise.resolve(this.data.get(key))
-      : loadPageData(key).then((pageData) => {
-          this.data.set(key, pageData);
-          return pageData;
-        });
+    const data = this.fetchPageDataDeduped(key);
 
     const [, , loadedModule, loadedData] = await Promise.all([
       this.loadLayout(),

@@ -191,4 +191,49 @@ describe('<Link /> Client Navigation', () => {
     expect(mockSendaryRouter.goto).toHaveBeenCalledWith('/error-page');
     expect(mockRouter.push).toHaveBeenCalledWith('/error-page');
   });
+
+  it('does not prefetch during render; prefetches on hover/focus and ignores middle-click or download (PERF-03)', async () => {
+    mockSendaryRouter.findPage.mockReturnValue({
+      path: '/about.tsx',
+      regexp: /^\/about$/,
+      params: [],
+    });
+
+    const element = Link({
+      href: '/about',
+      children: 'About',
+    });
+
+    // No prefetch storm during render
+    expect(mockSendaryRouter.prefetch).not.toHaveBeenCalled();
+
+    // Hover triggers prefetch
+    element.props.onMouseEnter({});
+    expect(mockSendaryRouter.prefetch).toHaveBeenCalledWith('/about');
+
+    // Middle-click is ignored
+    const preventDefault = vi.fn();
+    await element.props.onClick({
+      button: 1,
+      defaultPrevented: false,
+      preventDefault,
+      stopPropagation: vi.fn(),
+    });
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(mockSendaryRouter.goto).not.toHaveBeenCalled();
+
+    // Download links are ignored
+    const downloadEl = Link({
+      href: '/about',
+      download: true,
+      children: 'Download',
+    });
+    await downloadEl.props.onClick({
+      button: 0,
+      defaultPrevented: false,
+      preventDefault,
+      stopPropagation: vi.fn(),
+    });
+    expect(preventDefault).not.toHaveBeenCalled();
+  });
 });
