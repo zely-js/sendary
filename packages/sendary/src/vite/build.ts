@@ -302,6 +302,7 @@ export function sendaryBuild(
           routes: renderedRoutes,
           ssrRoutes: serverBuild?.routes ?? [],
           serverEntry: serverBuild?.entryFile,
+          serverFile: serverBuild?.serverFile,
           staticManifest,
         });
       }

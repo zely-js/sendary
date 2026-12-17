@@ -2,10 +2,11 @@
   "name": "@sendary/playground-server",
   "private": true,
   "type": "module",
+  "version": "0.0.0",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "start": "node server.mjs"
+    "start": "node dist/server/server.mjs"
   },
   "dependencies": {
     "react": "^19.1.1",

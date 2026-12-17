@@ -503,6 +503,7 @@ export default function UserPage({ props }: any) {
 
     let hookSsrRoutes: string[] = [];
     let hookServerEntry: string | undefined;
+    let hookServerFile: string | undefined;
 
     await build({
       configFile: false,
@@ -511,9 +512,10 @@ export default function UserPage({ props }: any) {
       plugins: [
         react(),
         ...sendary({
-          onBuildEnd({ ssrRoutes, serverEntry }) {
+          onBuildEnd({ ssrRoutes, serverEntry, serverFile }) {
             hookSsrRoutes = ssrRoutes ?? [];
             hookServerEntry = serverEntry;
+            hookServerFile = serverFile;
           },
         }),
       ],
@@ -528,16 +530,20 @@ export default function UserPage({ props }: any) {
     // SSR route is NOT pre-rendered statically
     expect(existsSync(join(outDir, 'users'))).toBe(false);
 
-    // Server bundle and manifest are auto-emitted
+    // Server bundle, runnable launcher, and manifest are auto-emitted
     const entryPath = join(outDir, 'server', 'entry.mjs');
+    const serverFilePath = join(outDir, 'server', 'server.mjs');
     const serverManifestPath = join(outDir, 'server', 'manifest.json');
     expect(existsSync(entryPath)).toBe(true);
+    expect(existsSync(serverFilePath)).toBe(true);
     expect(existsSync(serverManifestPath)).toBe(true);
     expect(hookSsrRoutes).toEqual(['/users/[id].tsx']);
     expect(hookServerEntry).toBe(entryPath);
+    expect(hookServerFile).toBe(serverFilePath);
 
     const serverManifest = JSON.parse(readFileSync(serverManifestPath, 'utf-8'));
     expect(serverManifest.routes).toEqual(['/users/[id].tsx']);
+    expect(serverManifest.server).toBe('server.mjs');
 
     // Load the generated server entry and render an SSR request + data request
     const { pathToFileURL } = await import('node:url');

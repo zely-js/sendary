@@ -22,6 +22,7 @@ import { collectCssFiles, collectJavaScriptFiles } from './ssr';
 
 export interface ServerBuildResult {
   entryFile: string;
+  serverFile: string;
   manifestFile: string;
   routes: string[];
 }
@@ -226,12 +227,39 @@ export default handler;
     ],
   });
 
+  const serverFile = join(serverOutDir, 'server.mjs');
+  const serverLauncherSource = `import http from 'node:http';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { createNodeAdapter } from 'sendary/server';
+import { handler } from './entry.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const staticDir = resolve(__dirname, '..');
+const port = Number(process.env.PORT || 3000);
+const host = process.env.HOST;
+
+export const server = http.createServer(
+  createNodeAdapter(handler, {
+    staticDir,
+  }),
+);
+
+server.listen(port, host, () => {
+  const displayHost = host || 'localhost';
+  console.log(\`Sendary server listening on http://\${displayHost}:\${port}\`);
+});
+`;
+  await writeFile(serverFile, serverLauncherSource, 'utf-8');
+
   const manifestFile = join(serverOutDir, 'manifest.json');
   await writeFile(
     manifestFile,
     JSON.stringify(
       {
         entry: 'entry.mjs',
+        server: 'server.mjs',
         base: options?.base ?? '/',
         routes: ssrPageKeys,
       },
@@ -247,6 +275,7 @@ export default handler;
 
   return {
     entryFile,
+    serverFile,
     manifestFile,
     routes: ssrPageKeys,
   };

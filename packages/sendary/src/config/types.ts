@@ -22,6 +22,7 @@ export interface BuildEndHookContext {
   routes: string[];
   ssrRoutes?: string[];
   serverEntry?: string;
+  serverFile?: string;
   staticManifest: Record<string, string | null>;
 }
 

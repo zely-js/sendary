@@ -16,10 +16,10 @@ From the repository root (ensure `packages/sendary/dist` is built first with `ya
 # Development server (HMR + dev getStaticProps & getServerSideProps)
 yarn workspace @sendary/playground-server dev
 
-# Production build (emits static HTML/data + dist/server/entry.mjs)
+# Production build (emits static HTML/data + dist/server/entry.mjs + dist/server/server.mjs)
 yarn workspace @sendary/playground-server build
 
-# Start Node server (static-first + SSR fallback)
+# Start auto-generated Node server (static-first + SSR fallback)
 yarn workspace @sendary/playground-server start
 ```
 
