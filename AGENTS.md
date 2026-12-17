@@ -73,3 +73,11 @@ external Vite apps.
   expected and do not fail the build.
 - ESLint is Prettier-integrated (formatting issues fail lint) and enforces `node:`
   protocol imports. `@typescript-eslint/no-explicit-any` is disabled.
+
+## Communication & Git workflow
+
+- Always respond in English, regardless of the prompt language.
+- After completing work such as adding a feature or fixing a bug, commit and push the
+  changes to git.
+- Write commit messages in concise semantic commit format (e.g., `feat: ...`, `fix: ...`).
+- Always write commit messages in English, regardless of the prompt language.
