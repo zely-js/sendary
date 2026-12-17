@@ -268,6 +268,69 @@ export default function Post({ props }: { props: { slug: string } }) {
     }
   }, 30000);
 
+  it('re-runs getStaticProps on every dev request without caching', async () => {
+    const dir = await createFixture();
+    const dataFile = join(dir, 'external-data.txt');
+    await writeFile(dataFile, 'version-1');
+    await writeFile(
+      join(dir, 'pages', 'index.tsx'),
+      [
+        "import { readFileSync } from 'node:fs';",
+        "import { join } from 'node:path';",
+        'export async function getStaticProps() {',
+        "  const content = readFileSync(join(process.cwd(), 'external-data.txt'), 'utf-8');",
+        '  return { content };',
+        '}',
+        'export default function Home({ props }: any) {',
+        '  return <div>{props?.content}</div>;',
+        '}',
+      ].join('\n'),
+    );
+    process.chdir(dir);
+
+    const server = await createServer({
+      configFile: false,
+      root: dir,
+      logLevel: 'silent',
+      server: { middlewareMode: true, watch: null },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [react(), ...sendary()],
+    });
+
+    try {
+      const invokeMiddleware = (url: string) =>
+        new Promise<string>((resolve) => {
+          const req: any = {
+            url,
+            originalUrl: url,
+            method: 'GET',
+            headers: { host: 'localhost' },
+          };
+          const res: any = {
+            statusCode: 200,
+            setHeader: () => {},
+            getHeader: () => undefined,
+            end: (body?: string) => resolve(body ?? ''),
+          };
+          server.middlewares(req, res, () => resolve(''));
+        });
+
+      const first = JSON.parse(await invokeMiddleware('/.sendary/__page_data?page=/'));
+      expect(first.status).toBe(200);
+      expect(first.props).toEqual({ content: 'version-1' });
+      expect(first.cached).toBeUndefined();
+
+      await writeFile(dataFile, 'version-2');
+
+      const second = JSON.parse(await invokeMiddleware('/.sendary/__page_data?page=/'));
+      expect(second.status).toBe(200);
+      expect(second.props).toEqual({ content: 'version-2' });
+      expect(second.cached).toBeUndefined();
+    } finally {
+      await server.close();
+    }
+  }, 30000);
+
   it('supports custom pagesDir, ignore patterns, and build lifecycle hooks (FEAT-05)', async () => {
     fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-feat05-'));
     await mkdir(join(fixtureDir, 'src', 'pages'), { recursive: true });

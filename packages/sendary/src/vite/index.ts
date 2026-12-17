@@ -64,7 +64,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
   const dist = options?.compileOptions?.outdir ?? join(process.cwd(), '.sendary');
   const sharedState: SharedBuildState = {};
   const _manifest_object: PageManifest[] = [];
-  const _server_props = new Map<string, any>();
 
   let _pages: Record<
     string,
@@ -235,7 +234,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
             // New/untracked page file or cold state -> full recompile
             _pages = await compilePages(getCompileOptions());
             rebuildDepIndex(_pages);
-            _server_props.clear();
           } else if (affectedRouteKeys && affectedRouteKeys.size > 0) {
             // Incremental recompile: only affected pages!
             const filesToRecompile: Array<{ routeKey: string; source: string }> = [];
@@ -257,18 +255,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
                 }
               }
               rebuildDepIndex(_pages);
-              // Evict cached props for affected routes
-              const affectedSet = new Set(affectedRouteKeys);
-              for (const routeKey of affectedSet) {
-                const entry = _manifest_object.find((m) => m.path === routeKey);
-                if (entry) {
-                  for (const cachedKey of Array.from(_server_props.keys())) {
-                    if (entry.regexp.test(cachedKey)) {
-                      _server_props.delete(cachedKey);
-                    }
-                  }
-                }
-              }
             }
           } else {
             // Unrelated file: skip recompilation completely
@@ -447,16 +433,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
             if (!pageManifest?.buildServerPath)
               return res.end(JSON.stringify({ props: {}, status: 404 }));
 
-            if (_server_props.has(routeKey)) {
-              return res.end(
-                JSON.stringify({
-                  props: _server_props.get(routeKey),
-                  status: 200,
-                  cached: true,
-                }),
-              );
-            }
-
             try {
               const moduleUrl = pathToFileURL(pageManifest.buildServerPath).href;
               const serverModule: ServerModule = await import(
@@ -505,7 +481,6 @@ export function sendary(options?: BaseConfig): Plugin[] {
                   );
                 }
               }
-              _server_props.set(routeKey, data);
               res.end(JSON.stringify({ props: data, status: 200 }));
               debug(`Request ended "${page}"`);
             } catch (e) {
