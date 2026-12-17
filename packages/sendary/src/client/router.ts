@@ -89,14 +89,37 @@ declare global {
   }
 }
 
-export async function loadPageData(page: string): Promise<any> {
-  const key = normalizeRouteKey(stripBase(page));
+export async function loadPageData(
+  page: string,
+  pageManifest?: PageManifest | null,
+): Promise<any> {
+  const parsed = new URL(
+    page,
+    isServerSide ? 'http://localhost' : window.location.origin,
+  );
+  const key = normalizeRouteKey(stripBase(parsed.pathname));
+  const fullTarget = `${key}${parsed.search}`;
 
   if (import.meta.env.DEV) {
     const res = await fetch(
-      `${joinBase('.sendary/__page_data')}?page=${encodeURIComponent(key)}`,
+      `${joinBase('.sendary/__page_data')}?page=${encodeURIComponent(fullTarget)}`,
     );
     return await res.json();
+  }
+
+  if (pageManifest?.renderMode === 'ssr') {
+    const target = `${joinBase('_sendary/data')}?path=${encodeURIComponent(fullTarget)}`;
+    try {
+      const res = await fetch(target, {
+        headers: { accept: 'application/json' },
+      });
+      return await res.json();
+    } catch (error) {
+      console.error(
+        `Cannot load SSR page data (fetching ${target}) - ${(error as Error).message}`,
+      );
+      return { props: {}, status: 500 };
+    }
   }
 
   const staticManifest = await getStaticManifest();
@@ -353,13 +376,17 @@ export class Router {
 
   private lastNavigationType: 'push' | 'replace' | 'pop' = 'push';
 
+  private inlineHydrationKey: string | null = null;
+
   constructor(routes: PageManifest[]) {
     this.hook = new EventTarget();
     this.routes = routes;
 
     const inlineData = readInlinePageData();
     if (inlineData && typeof inlineData.path === 'string') {
-      this.data.set(normalizeRouteKey(inlineData.path), {
+      const normalized = normalizeRouteKey(inlineData.path);
+      this.inlineHydrationKey = normalized;
+      this.data.set(normalized, {
         props: inlineData.props ?? {},
         ...(inlineData.status !== undefined ? { status: inlineData.status } : {}),
       });
@@ -461,32 +488,53 @@ export class Router {
     historyStore.commit(undefined, this.viewTransitions);
   }
 
-  private fetchPageDataDeduped(key: string): Promise<any> {
-    if (this.data.has(key)) {
+  private fetchPageDataDeduped(
+    key: string,
+    fullTarget?: string,
+    pageManifest?: PageManifest | null,
+  ): Promise<any> {
+    const isSSR = pageManifest?.renderMode === 'ssr';
+
+    if (isSSR) {
+      if (this.inlineHydrationKey === key && this.data.has(key)) {
+        this.inlineHydrationKey = null;
+        return Promise.resolve(this.data.get(key));
+      }
+    } else if (this.data.has(key)) {
       return Promise.resolve(this.data.get(key));
     }
 
-    const existing = this.inFlightData.get(key);
+    const requestKey = fullTarget ?? key;
+    const existing = this.inFlightData.get(requestKey);
     if (existing) {
       return existing;
     }
 
-    const promise = loadPageData(key)
+    const promise = loadPageData(requestKey, pageManifest)
       .then((pageData) => {
         this.data.set(key, pageData);
         return pageData;
       })
       .finally(() => {
-        this.inFlightData.delete(key);
+        this.inFlightData.delete(requestKey);
       });
 
-    this.inFlightData.set(key, promise);
+    this.inFlightData.set(requestKey, promise);
     return promise;
   }
 
   async prefetch(url: string) {
-    const key = normalizeRouteKey(url);
-    await this.fetchPageDataDeduped(key);
+    const parsed = new URL(
+      url,
+      isServerSide ? 'http://localhost' : window.location.origin,
+    );
+    const key = normalizeRouteKey(stripBase(parsed.pathname));
+    const page = this.findPage(key);
+    if (page?.renderMode === 'ssr') {
+      this.preload(page);
+      return;
+    }
+    await this.fetchPageDataDeduped(key, `${key}${parsed.search}`, page);
   }
 
   getHref(page: PageManifest): string | undefined {
@@ -562,9 +610,9 @@ export class Router {
   async goto(href: string) {
     this.hook.dispatchEvent(new Event('load:start'));
 
-    const key = normalizeRouteKey(
-      stripBase(new URL(href, window.location.origin).pathname),
-    );
+    const parsed = new URL(href, window.location.origin);
+    const key = normalizeRouteKey(stripBase(parsed.pathname));
+    const fullTarget = `${key}${parsed.search}`;
     const page = this.findPage(key);
 
     if (!page) {
@@ -579,7 +627,7 @@ export class Router {
           this.loadedModules.set(page.path, module);
           return module;
         });
-    const data = this.fetchPageDataDeduped(key);
+    const data = this.fetchPageDataDeduped(key, fullTarget, page);
 
     const [, , loadedModule, loadedData] = await Promise.all([
       this.loadLayouts(page.layouts ?? []),
@@ -590,6 +638,13 @@ export class Router {
 
     this.modules[page.path] = loadedModule;
     this.hook.dispatchEvent(new Event('load:end'));
+
+    if (loadedData?.redirect && typeof window !== 'undefined') {
+      if (typeof window.location?.assign === 'function') {
+        window.location.assign(loadedData.redirect);
+      }
+      return { modules: this.modules, data: loadedData };
+    }
 
     if (loadedData?.status === 404) {
       return;

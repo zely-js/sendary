@@ -456,5 +456,157 @@ export default function Legacy() { return <main>Legacy</main>; }`,
     expect(existsSync(join(outDir, 'legacy', 'index.html'))).toBe(true);
     const redirectHtml = readFileSync(join(outDir, 'legacy', 'index.html'), 'utf-8');
     expect(redirectHtml).toContain('http-equiv="refresh" content="0;url=/modern"');
+    // Pure SSG app should not emit a server bundle
+    expect(existsSync(join(outDir, 'server', 'entry.mjs'))).toBe(false);
+  }, 30000);
+
+  it('builds hybrid SSG + SSR apps with an auto-generated server entry and dev getServerSideProps support', async () => {
+    fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-hybrid-'));
+    await mkdir(join(fixtureDir, 'pages', 'users'), { recursive: true });
+    await writeFile(
+      join(fixtureDir, 'package.json'),
+      JSON.stringify({ name: 'sendary-hybrid-fixture', private: true, type: 'module' }),
+    );
+    await writeFile(join(fixtureDir, 'yarn.lock'), '');
+    await writeFile(
+      join(fixtureDir, 'index.html'),
+      `<!DOCTYPE html><html><head><title>Hybrid</title></head><body>%body%<script type="module" src="/.sendary/client.js"></script></body></html>`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', '_layout.tsx'),
+      `export default function Layout({ children }: any) {
+  return <div data-hybrid-layout="true">{children}</div>;
+}`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', 'index.tsx'),
+      `export function getStaticProps() {
+  return { mode: 'static-home' };
+}
+export default function Home({ props }: any) {
+  return <main>Home: {props.mode}</main>;
+}`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', 'users', '[id].tsx'),
+      `export async function getServerSideProps({ params, query }: any) {
+  if (params.id === 'missing') return { notFound: true };
+  if (params.id === 'old') return { redirect: { destination: '/users/new', status: 302 } };
+  return { id: params.id, tab: query.get('tab') ?? 'overview' };
+}
+export default function UserPage({ props }: any) {
+  return <main data-ssr-user={props.id}>User {props.id} ({props.tab})</main>;
+}`,
+    );
+
+    process.chdir(fixtureDir);
+
+    let hookSsrRoutes: string[] = [];
+    let hookServerEntry: string | undefined;
+
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [
+        react(),
+        ...sendary({
+          onBuildEnd({ ssrRoutes, serverEntry }) {
+            hookSsrRoutes = ssrRoutes ?? [];
+            hookServerEntry = serverEntry;
+          },
+        }),
+      ],
+    });
+
+    const outDir = join(fixtureDir, 'dist');
+
+    // SSG route is pre-rendered
+    expect(existsSync(join(outDir, 'index.html'))).toBe(true);
+    expect(readFileSync(join(outDir, 'index.html'), 'utf-8')).toContain('static-home');
+
+    // SSR route is NOT pre-rendered statically
+    expect(existsSync(join(outDir, 'users'))).toBe(false);
+
+    // Server bundle and manifest are auto-emitted
+    const entryPath = join(outDir, 'server', 'entry.mjs');
+    const serverManifestPath = join(outDir, 'server', 'manifest.json');
+    expect(existsSync(entryPath)).toBe(true);
+    expect(existsSync(serverManifestPath)).toBe(true);
+    expect(hookSsrRoutes).toEqual(['/users/[id].tsx']);
+    expect(hookServerEntry).toBe(entryPath);
+
+    const serverManifest = JSON.parse(readFileSync(serverManifestPath, 'utf-8'));
+    expect(serverManifest.routes).toEqual(['/users/[id].tsx']);
+
+    // Load the generated server entry and render an SSR request + data request
+    const { pathToFileURL } = await import('node:url');
+    const serverEntry = await import(pathToFileURL(entryPath).href);
+    expect(serverEntry.routes).toHaveLength(1);
+    expect(serverEntry.routes[0].manifest.renderMode).toBe('ssr');
+
+    const htmlRes = await serverEntry.handler(
+      new Request('http://localhost/users/alice?tab=settings'),
+    );
+    expect(htmlRes.status).toBe(200);
+    const html = await htmlRes.text();
+    expect(html).toContain('data-hybrid-layout="true"');
+    expect(html).toContain('data-ssr-user="alice"');
+    expect(html).toContain('settings');
+    expect(html).toContain('window.__SENDARY_PAGEMAP__');
+
+    const dataRes = await serverEntry.handler(
+      new Request('http://localhost/_sendary/data?path=%2Fusers%2Fbob%3Ftab%3Dposts'),
+    );
+    expect(dataRes.status).toBe(200);
+    expect(await dataRes.json()).toEqual({
+      props: { id: 'bob', tab: 'posts' },
+      status: 200,
+    });
+
+    // Dev server middleware also executes getServerSideProps
+    const devServer = await createServer({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      server: { middlewareMode: true, hmr: false, watch: null },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [react(), ...sendary()],
+    });
+    try {
+      const reqUrl = '/.sendary/__page_data?page=%2Fusers%2Fdevuser%3Ftab%3Dprofile';
+      const responsePayload = await new Promise<string>((resolve, reject) => {
+        const req: any = {
+          url: reqUrl,
+          originalUrl: reqUrl,
+          method: 'GET',
+          headers: { host: 'localhost:5173' },
+          socket: {},
+        };
+        let body = '';
+        const res: any = {
+          statusCode: 200,
+          setHeader() {},
+          getHeader() {
+            return undefined;
+          },
+          end(chunk?: string) {
+            body += chunk ?? '';
+            resolve(body);
+          },
+        };
+        devServer.middlewares(req, res, (err: any) => {
+          if (err) reject(err);
+          else resolve('');
+        });
+      });
+
+      expect(JSON.parse(responsePayload)).toEqual({
+        props: { id: 'devuser', tab: 'profile' },
+        status: 200,
+      });
+    } finally {
+      await devServer.close();
+    }
   }, 30000);
 });

@@ -20,6 +20,8 @@ export interface PageRenderedHookContext {
 export interface BuildEndHookContext {
   outDir: string;
   routes: string[];
+  ssrRoutes?: string[];
+  serverEntry?: string;
   staticManifest: Record<string, string | null>;
 }
 

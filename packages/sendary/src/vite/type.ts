@@ -84,6 +84,17 @@ export type ServerSidePropsFC<T = any, ParamsType = Record<string, any>> = (
   ctx: ServerSidePropsContext<ParamsType>,
 ) => Promise<T | NotFoundResult | RedirectResult> | T | NotFoundResult | RedirectResult;
 
+export function defineServerSideProps<T, ParamsType = Record<string, any>>(
+  fn: ServerSidePropsFC<T, ParamsType>,
+): ServerSidePropsFC<T, ParamsType> {
+  return fn;
+}
+
+export type InferServerSideProps<T extends (...args: any[]) => any> = Exclude<
+  Awaited<ReturnType<T>>,
+  NotFoundResult | RedirectResult
+>;
+
 export type ServerModule = {
   [PAGE_STATIC_DATA_FUNCTION]: StaticPropsFC;
   [PAGE_STATIC_PARAMS_FUNCTION]: StaticParamsFC;

@@ -297,6 +297,54 @@ describe('client router navigation (IMP-02)', () => {
     router.restoreScrollPosition('');
     expect(scrollToSpy).toHaveBeenCalledWith({ left: 0, top: 420, behavior: 'instant' });
   });
+
+  it('refetches SSR routes on navigation, reuses initial inline hydration data once, and skips SSR data on prefetch', async () => {
+    mockManifest.push({
+      path: '/users/[id].tsx',
+      originalPath: '/users/[id].tsx',
+      regexp: /^\/users\/([^/]+)\/?$/,
+      params: ['id'],
+      buildPath: 'client/users/[id].js',
+      buildServerPath: 'server/users/[id].mjs',
+      renderMode: 'ssr',
+    });
+    mockPages['/users/[id].tsx'] = async () => ({ _page: () => 'user' });
+
+    let fetchCount = 0;
+    const fetchMock = vi.fn(async () => {
+      fetchCount += 1;
+      return {
+        json: async () => ({ props: { visit: fetchCount }, status: 200 }),
+      };
+    });
+    (global as any).fetch = fetchMock;
+
+    // Seed inline SSR hydration payload for /users/1
+    (global as any).document.getElementById = (id: string) =>
+      id === '__SENDARY_DATA__'
+        ? { textContent: JSON.stringify({ path: '/users/1', props: { visit: 0 } }) }
+        : null;
+
+    const { router } = await import('../router');
+
+    // First hydration goto consumes inline data without hitting network
+    await router.goto('http://localhost:3000/users/1');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(router.data.get('/users/1')).toEqual({ props: { visit: 0 } });
+
+    // Prefetching an SSR route does NOT invoke data fetch
+    await router.prefetch('/users/1');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Navigating again to the SSR route fetches fresh data
+    await router.push('/users/1?tab=activity');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(router.data.get('/users/1')).toEqual({ props: { visit: 1 }, status: 200 });
+
+    await router.push('/users/1?tab=posts');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(router.data.get('/users/1')).toEqual({ props: { visit: 2 }, status: 200 });
+  });
 });
 
 describe('client router SSR context fallback', () => {

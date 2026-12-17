@@ -1,6 +1,6 @@
 {
   "name": "sendary",
-  "version": "1.1.2",
+  "version": "2.0.0-beta.0",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -9,7 +9,7 @@
     "url": "git+https://github.com/zely-js/sendary.git"
   },
   "homepage": "https://sendary.vercel.app",
-  "description": "React Static Site Generator",
+  "description": "React SSG & Hybrid SSR Framework for Vite",
   "files": [
     "dist",
     "env.d.ts",

@@ -13,6 +13,7 @@ import { normalizeViteAliases } from '~/compiler/vite-transform';
 
 import { createStaticHTML } from './builder/ssr';
 import { createStaticProps } from './builder/props';
+import { createServerBuild } from './builder/server';
 import { writeSeoFiles } from './builder/seo';
 
 function getFilesizeInBytes(filename: string) {
@@ -41,6 +42,7 @@ function getStaticRoute(staticFile: string) {
 export function createBuildSummary(
   outDir: string,
   staticManifest: Record<string, string | null>,
+  ssrRoutes: string[] = [],
 ) {
   const sizes = { html: 0, javascript: 0, css: 0, data: 0, other: 0 };
   let files = 0;
@@ -85,6 +87,16 @@ export function createBuildSummary(
     ansi.bold(ansi.bgGreen(ansi.white(` Static data (${rows.length} routes) `))),
     '',
     ...(rows.length ? rows : ['  No static data']),
+    ...(ssrRoutes.length
+      ? [
+          '',
+          ansi.bold(
+            ansi.bgGreen(ansi.white(` SSR routes (${ssrRoutes.length} routes) `)),
+          ),
+          '',
+          ...ssrRoutes.sort().map((route) => `  ${route.padEnd(46)}${ansi.cyan('SSR')}`),
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -264,6 +276,18 @@ export function sendaryBuild(
         },
       );
 
+      const serverBuild = await createServerBuild(
+        pages,
+        outDir,
+        indexHTML,
+        manifest,
+        compilerOptions,
+        {
+          base: viteConfig.base,
+          compileOutDir,
+        },
+      );
+
       await writeSeoFiles(outDir, renderedRoutes, {
         site: baseConfig.site,
         base: viteConfig.base,
@@ -276,6 +300,8 @@ export function sendaryBuild(
         await baseConfig.onBuildEnd({
           outDir,
           routes: renderedRoutes,
+          ssrRoutes: serverBuild?.routes ?? [],
+          serverEntry: serverBuild?.entryFile,
           staticManifest,
         });
       }
@@ -284,11 +310,15 @@ export function sendaryBuild(
 
       rmSync(join(outDir, 'manifest.js'), { recursive: true, force: true });
       rmSync(join(outDir, 'client.js'), { recursive: true, force: true });
-      rmSync(join(outDir, 'server'), { recursive: true, force: true });
+      if (!serverBuild) {
+        rmSync(join(outDir, 'server'), { recursive: true, force: true });
+      }
       rmSync(join(outDir, 'client'), { recursive: true, force: true });
 
       if (process.env.BUILD_SUMMARY) {
-        console.log(createBuildSummary(outDir, staticManifest));
+        console.log(
+          createBuildSummary(outDir, staticManifest, serverBuild?.routes ?? []),
+        );
       }
       console.log();
     },

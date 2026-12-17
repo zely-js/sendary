@@ -36,9 +36,29 @@ export type FetchHandler = (request: Request) => Promise<Response>;
 const DEFAULT_TEMPLATE =
   '<!doctype html><html><head><meta charset="utf-8" /></head><body><div id="_app"></div></body></html>';
 
+function stripBasePath(pathname: string, base?: string): string {
+  if (!base || base === '/' || base === './') return pathname;
+  const cleaned = base.replace(/^\/+|\/+$/g, '');
+  if (!cleaned) return pathname;
+  const prefix = `/${cleaned}`;
+  if (pathname === prefix || pathname === `${prefix}/`) return '/';
+  if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length);
+  return pathname;
+}
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    },
+  });
+}
+
 /**
  * Creates a standard Fetch-API `(request: Request) => Promise<Response>` handler
- * for hybrid SSR / on-demand routes.
+ * for hybrid SSR / on-demand routes and client-side SSR data requests.
  */
 export function createRequestHandler(options: RequestHandlerOptions): FetchHandler {
   const template = options.template ?? DEFAULT_TEMPLATE;
@@ -49,10 +69,20 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
 
   return async function handleRequest(request: Request): Promise<Response> {
     const url = new URL(request.url, 'http://localhost');
-    const pathname = normalizeRouteKey(url.pathname);
+    const strippedPathname = stripBasePath(url.pathname, options.base);
+    const isDataRequest = normalizeRouteKey(strippedPathname) === '/_sendary/data';
+
+    const targetUrl = isDataRequest
+      ? new URL(url.searchParams.get('path') || '/', url.origin)
+      : url;
+    const pathname = normalizeRouteKey(stripBasePath(targetUrl.pathname, options.base));
     const matchedManifest = findPage(pathname, manifests);
 
     if (!matchedManifest) {
+      if (isDataRequest) {
+        return jsonResponse({ props: {}, status: 404 }, 404);
+      }
+
       const html = serverRendering(ErrorComponent, {
         Layout: fallbackLayout,
         props: { status: 404, message: 'Page not found' },
@@ -86,11 +116,15 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
         request,
         params,
         pathname,
-        query: url.searchParams,
+        query: targetUrl.searchParams,
         headers: request.headers,
       });
 
       if (isNotFoundResult(result)) {
+        if (isDataRequest) {
+          return jsonResponse({ props: {}, status: 404 }, 404);
+        }
+
         const html = serverRendering(ErrorComponent, {
           Layout: fallbackLayout,
           props: { status: 404, message: 'Page not found' },
@@ -100,6 +134,7 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
           path: pathname,
           scripts: [],
           base: options.base,
+          status: 404,
         });
         return new Response(html, {
           status: 404,
@@ -108,6 +143,17 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
       }
 
       if (isRedirectResult(result)) {
+        if (isDataRequest) {
+          return jsonResponse(
+            {
+              props: {},
+              status: result.redirect.status ?? 307,
+              redirect: result.redirect.destination,
+            },
+            200,
+          );
+        }
+
         return new Response(null, {
           status: result.redirect.status ?? 307,
           headers: { location: result.redirect.destination },
@@ -115,6 +161,10 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
       }
 
       pageProps = result ?? {};
+    }
+
+    if (isDataRequest) {
+      return jsonResponse({ props: pageProps, status: 200 }, 200);
     }
 
     const html = serverRendering(entry.component, {
