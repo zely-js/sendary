@@ -1,24 +1,33 @@
-# `sendary/server` TSX Example
+# `@sendary/playground-server`
 
-Minimal hybrid SSG + SSR example using real `.tsx` pages, `vite build`, and `sendary/server`.
+Hybrid SSG + SSR playground wired to the local `sendary` workspace package.
 
-- `pages/index.tsx` — Statically generated at build time (`getStaticProps`)
-- `pages/users/[id].tsx` — Rendered on demand per request (`getServerSideProps`)
-- `pages/_layout.tsx` — Shared TSX layout
+- `pages/index.tsx` — SSG with `getStaticProps`
+- `pages/about.tsx` — Automatic static page (no data loader)
+- `pages/users/[id].tsx` — On-demand SSR with `getServerSideProps`, `notFound()`, and `redirect()`
+- `pages/live.tsx` — On-demand SSR opt-in via `export const dynamic = true`
+- `pages/_layout.tsx` — Shared layout using `sendary/Link` for SPA navigation across SSG and SSR routes
 
 ## Run
 
-From `examples/server` (make sure `packages/sendary/dist` is built from the repo root with `yarn build` first):
+From the repository root (ensure `packages/sendary/dist` is built first with `yarn build`):
 
 ```bash
-cd examples/server
-../../node_modules/.bin/vite build
-node server.mjs
+# Development server (HMR + dev getStaticProps & getServerSideProps)
+yarn workspace @sendary/playground-server dev
+
+# Production build (emits static HTML/data + dist/server/entry.mjs)
+yarn workspace @sendary/playground-server build
+
+# Start Node server (static-first + SSR fallback)
+yarn workspace @sendary/playground-server start
 ```
 
 Then open:
 
-- `http://localhost:3000/` — Pre-rendered static home page from `dist/index.html`
-- `http://localhost:3000/users/alice?tab=posts` — Dynamic TSX page rendered on demand
+- `http://localhost:3000/` — Pre-rendered static home page (`dist/index.html`)
+- `http://localhost:3000/about` — Pre-rendered static page (`dist/about/index.html`)
+- `http://localhost:3000/users/alice?tab=posts` — Dynamic SSR page rendered on demand
+- `http://localhost:3000/live` — Dynamic SSR page via `export const dynamic = true`
 - `http://localhost:3000/users/legacy` — `302` redirect to `/users/alice`
 - `http://localhost:3000/users/missing` — `404` response via `notFound()`

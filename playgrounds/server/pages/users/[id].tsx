@@ -1,9 +1,14 @@
-import { notFound, redirect, type ServerSidePropsContext } from 'sendary';
+import {
+  defineServerSideProps,
+  notFound,
+  redirect,
+  type InferServerSideProps,
+} from 'sendary';
 
-export async function getServerSideProps({
-  params,
-  query,
-}: ServerSidePropsContext<{ id: string }>) {
+export const getServerSideProps = defineServerSideProps<
+  { id: string; tab: string; renderedAt: string },
+  { id: string }
+>(async ({ params, query }) => {
   if (params.id === 'missing') return notFound();
   if (params.id === 'legacy') return redirect('/users/alice', 302);
 
@@ -12,12 +17,12 @@ export async function getServerSideProps({
     tab: query.get('tab') ?? 'overview',
     renderedAt: new Date().toISOString(),
   };
-}
+});
 
 export default function UserPage({
   props,
 }: {
-  props: { id: string; tab: string; renderedAt: string };
+  props: InferServerSideProps<typeof getServerSideProps>;
 }) {
   return (
     <main>
