@@ -4,6 +4,19 @@ Sendary is a Vite-plugin SSG framework for React, developed as a Yarn 1 workspac
 There is no runnable app or dev server at the repo root; the framework is consumed by
 external Vite apps.
 
+## Philosophy (SSG-First)
+
+- **SSG is the primary model**: Sendary's core purpose is generating fast, optimized static
+  websites at build time. Prioritize static generation, build performance, output quality,
+  routing, content/data workflows, SEO, asset optimization, and SSG developer experience.
+- **SSR is an optional extension**: Server-side utilities (`sendary/server`,
+  `getServerSideProps`) are opt-in extensions and must not drive core architecture, add
+  unnecessary server complexity, or turn Sendary into a general-purpose full-stack
+  framework.
+- **Prefer build-time or client solutions**: Before introducing runtime or server-side
+  abstractions, evaluate whether a capability can be solved cleanly at build time or on
+  the client while keeping dependencies minimal.
+
 ## Layout
 
 - `packages/sendary` — published core: Vite plugin, esbuild page compiler, client runtime,
