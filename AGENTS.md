@@ -79,5 +79,6 @@ external Vite apps.
 - Always respond in English, regardless of the prompt language.
 - After completing work such as adding a feature or fixing a bug, commit and push the
   changes to git.
-- Write commit messages in concise semantic commit format (e.g., `feat: ...`, `fix: ...`).
+- Write commit messages in concise semantic commit format (e.g., `feat: ...`, `fix: ...`),
+  keeping them under 40 characters whenever possible.
 - Always write commit messages in English, regardless of the prompt language.
