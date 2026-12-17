@@ -13,7 +13,7 @@ import {
 } from './constants';
 import { generateOriginalServerFile, getExports } from './utils';
 import { assetPlugin, sideEffectPlugin, vmPlugin } from './plugin';
-import { viteAliasPlugin } from './vite-transform';
+import { stripServerExportsPlugin, viteAliasPlugin } from './vite-transform';
 import { changeExtension, normalizePath } from '~/utils/path';
 
 export type RenderMode = 'ssg' | 'ssr';
@@ -132,6 +132,7 @@ export async function compilePageBatch(
           metafile: true,
           plugins: [
             viteAliasPlugin(options.aliases),
+            stripServerExportsPlugin(pages.map((page) => page.filename)),
             sideEffectPlugin(options),
             assetPlugin(undefined, ignoreAssets, options),
           ],
