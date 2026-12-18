@@ -9,7 +9,7 @@
     "url": "git+https://github.com/zely-js/sendary.git"
   },
   "homepage": "https://sendary.vercel.app",
-  "description": "React SSG & Hybrid SSR Framework for Vite",
+  "description": "Sendary is a SSR/SSG Framework for React",
   "files": [
     "dist",
     "env.d.ts",

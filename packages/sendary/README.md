@@ -1,6 +1,6 @@
 # Sendary
 
-SSG & Hybrid SSR Framework for React, built as a Vite plugin.
+Sendary is a SSR/SSG Framework for React
 
 ## Features
 
