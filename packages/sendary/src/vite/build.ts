@@ -285,6 +285,7 @@ export function sendaryBuild(
         {
           base: viteConfig.base,
           compileOutDir,
+          adapter: baseConfig.adapter,
         },
       );
 

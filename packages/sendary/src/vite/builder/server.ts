@@ -12,7 +12,7 @@ import {
 } from '~/compiler/constants';
 import { assetPlugin, sideEffectPlugin, vmPlugin } from '~/compiler/plugin';
 import { viteAliasPlugin } from '~/compiler/vite-transform';
-import { CompileOptions } from '~/config/types';
+import { CompileOptions, ServerAdapterOption } from '~/config/types';
 import { CompiledRouteEntry } from '~/core/routing';
 import { getUniqueArray } from '~/utils/array';
 import { Spinner } from '~/utils/spinner';
@@ -22,9 +22,99 @@ import { collectCssFiles, collectJavaScriptFiles } from './ssr';
 
 export interface ServerBuildResult {
   entryFile: string;
-  serverFile: string;
+  serverFile?: string;
+  adapter: string;
   manifestFile: string;
   routes: string[];
+}
+
+function resolveAdapterOutput(
+  adapter: ServerAdapterOption,
+  ctx: { outDir: string; base?: string; routes: string[] },
+): { name: string; filename: string; content: string } | null {
+  if (adapter === 'none') {
+    return null;
+  }
+
+  if (typeof adapter === 'object') {
+    return {
+      name: 'custom',
+      filename: adapter.filename,
+      content: adapter.generate({
+        entryImport: './entry.mjs',
+        outDir: ctx.outDir,
+        base: ctx.base,
+        routes: ctx.routes,
+      }),
+    };
+  }
+
+  switch (adapter) {
+    case 'cloudflare':
+      return {
+        name: 'cloudflare',
+        filename: 'worker.mjs',
+        content: `import { createCloudflareAdapter } from 'sendary/server';
+import { handler } from './entry.mjs';
+
+export default createCloudflareAdapter(handler);
+`,
+      };
+    case 'vercel':
+      return {
+        name: 'vercel',
+        filename: 'vercel.mjs',
+        content: `import { createVercelAdapter } from 'sendary/server';
+import { handler } from './entry.mjs';
+
+const adapter = createVercelAdapter(handler);
+
+export const GET = adapter.GET;
+export const HEAD = adapter.HEAD;
+export const fetch = adapter.fetch;
+export default adapter;
+`,
+      };
+    case 'netlify':
+      return {
+        name: 'netlify',
+        filename: 'netlify.mjs',
+        content: `import { createNetlifyAdapter } from 'sendary/server';
+import { handler } from './entry.mjs';
+
+export default createNetlifyAdapter(handler);
+`,
+      };
+    case 'node':
+    default:
+      return {
+        name: 'node',
+        filename: 'server.mjs',
+        content: `import http from 'node:http';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { createNodeAdapter } from 'sendary/server';
+import { handler } from './entry.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const staticDir = resolve(__dirname, '..');
+const port = Number(process.env.PORT || 3000);
+const host = process.env.HOST;
+
+export const server = http.createServer(
+  createNodeAdapter(handler, {
+    staticDir,
+  }),
+);
+
+server.listen(port, host, () => {
+  const displayHost = host || 'localhost';
+  console.log(\`Sendary server listening on http://\${displayHost}:\${port}\`);
+});
+`,
+      };
+  }
 }
 
 function toImportPath(fromDir: string, targetFile: string): string {
@@ -46,6 +136,7 @@ export async function createServerBuild(
   options?: {
     base?: string;
     compileOutDir?: string;
+    adapter?: ServerAdapterOption;
   },
 ): Promise<ServerBuildResult | null> {
   const cwd = process.cwd();
@@ -227,31 +318,21 @@ export default handler;
     ],
   });
 
-  const serverFile = join(serverOutDir, 'server.mjs');
-  const serverLauncherSource = `import http from 'node:http';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+  const adapterOption: ServerAdapterOption = options?.adapter ?? 'node';
+  const adapterOutput = resolveAdapterOutput(adapterOption, {
+    outDir: resolve(cwd, outdir),
+    base: options?.base,
+    routes: ssrPageKeys,
+  });
 
-import { createNodeAdapter } from 'sendary/server';
-import { handler } from './entry.mjs';
+  let serverFile: string | undefined;
+  if (adapterOutput) {
+    serverFile = join(serverOutDir, adapterOutput.filename);
+    await mkdir(dirname(serverFile), { recursive: true });
+    await writeFile(serverFile, adapterOutput.content, 'utf-8');
+  }
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const staticDir = resolve(__dirname, '..');
-const port = Number(process.env.PORT || 3000);
-const host = process.env.HOST;
-
-export const server = http.createServer(
-  createNodeAdapter(handler, {
-    staticDir,
-  }),
-);
-
-server.listen(port, host, () => {
-  const displayHost = host || 'localhost';
-  console.log(\`Sendary server listening on http://\${displayHost}:\${port}\`);
-});
-`;
-  await writeFile(serverFile, serverLauncherSource, 'utf-8');
+  const adapterName = adapterOutput?.name ?? 'none';
 
   const manifestFile = join(serverOutDir, 'manifest.json');
   await writeFile(
@@ -259,7 +340,8 @@ server.listen(port, host, () => {
     JSON.stringify(
       {
         entry: 'entry.mjs',
-        server: 'server.mjs',
+        adapter: adapterName,
+        server: adapterOutput?.filename ?? null,
         base: options?.base ?? '/',
         routes: ssrPageKeys,
       },
@@ -276,6 +358,7 @@ server.listen(port, host, () => {
   return {
     entryFile,
     serverFile,
+    adapter: adapterName,
     manifestFile,
     routes: ssrPageKeys,
   };

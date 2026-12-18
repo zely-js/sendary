@@ -1,5 +1,27 @@
 export type TrailingSlashPolicy = 'always' | 'never' | 'preserve';
 
+export type BuiltinServerAdapter = 'node' | 'cloudflare' | 'vercel' | 'netlify' | 'none';
+
+export interface CustomServerAdapterContext {
+  entryImport: string;
+  outDir: string;
+  base?: string;
+  routes: string[];
+}
+
+export interface CustomServerAdapter {
+  /**
+   * Output filename written inside `<outDir>/server/` (e.g. `'server.mjs'`, `'worker.mjs'`).
+   */
+  filename: string;
+  /**
+   * Generates the ESM source code for the adapter entrypoint.
+   */
+  generate: (ctx: CustomServerAdapterContext) => string;
+}
+
+export type ServerAdapterOption = BuiltinServerAdapter | CustomServerAdapter;
+
 export interface SitemapOptions {
   changefreq?: string;
   priority?: number;
@@ -63,6 +85,11 @@ export interface BaseConfig {
    * Generate `robots.txt` during production build.
    */
   robots?: boolean | RobotsOptions;
+  /**
+   * Target runtime adapter for the auto-generated SSR server entrypoint in `<outDir>/server/`.
+   * @default 'node'
+   */
+  adapter?: ServerAdapterOption;
   /**
    * Called after all static routes have been resolved before rendering.
    */

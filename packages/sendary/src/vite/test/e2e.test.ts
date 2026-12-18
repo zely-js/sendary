@@ -615,4 +615,119 @@ export default function UserPage({ props }: any) {
       await devServer.close();
     }
   }, 30000);
+
+  it('supports built-in and custom adapter options for generated SSR entrypoints', async () => {
+    fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-adapters-'));
+    await mkdir(join(fixtureDir, 'pages'), { recursive: true });
+    await writeFile(
+      join(fixtureDir, 'package.json'),
+      JSON.stringify({ name: 'sendary-adapters-fixture', private: true, type: 'module' }),
+    );
+    await writeFile(join(fixtureDir, 'yarn.lock'), '');
+    await writeFile(
+      join(fixtureDir, 'index.html'),
+      `<!DOCTYPE html><html><head></head><body>%body%<script type="module" src="/.sendary/client.js"></script></body></html>`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', 'index.tsx'),
+      `export function getServerSideProps() {
+  return { from: 'ssr' };
+}
+export default function Home({ props }: any) {
+  return <main>Adapter: {props.from}</main>;
+}`,
+    );
+
+    process.chdir(fixtureDir);
+    const outDir = join(fixtureDir, 'dist');
+    const { pathToFileURL } = await import('node:url');
+
+    // Cloudflare adapter
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [react(), ...sendary({ adapter: 'cloudflare' })],
+    });
+    const workerPath = join(outDir, 'server', 'worker.mjs');
+    expect(existsSync(workerPath)).toBe(true);
+    expect(
+      JSON.parse(readFileSync(join(outDir, 'server', 'manifest.json'), 'utf-8')),
+    ).toMatchObject({
+      adapter: 'cloudflare',
+      server: 'worker.mjs',
+    });
+    const workerMod = await import(`${pathToFileURL(workerPath).href}?v=cf`);
+    const workerRes = await workerMod.default.fetch(new Request('http://localhost/'));
+    expect(workerRes.status).toBe(200);
+    expect(await workerRes.text()).toContain('Adapter:');
+
+    // Vercel adapter
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [react(), ...sendary({ adapter: 'vercel' })],
+    });
+    const vercelPath = join(outDir, 'server', 'vercel.mjs');
+    expect(existsSync(vercelPath)).toBe(true);
+    expect(readFileSync(vercelPath, 'utf-8')).toContain('createVercelAdapter');
+
+    // Netlify adapter
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [react(), ...sendary({ adapter: 'netlify' })],
+    });
+    const netlifyPath = join(outDir, 'server', 'netlify.mjs');
+    expect(existsSync(netlifyPath)).toBe(true);
+    expect(readFileSync(netlifyPath, 'utf-8')).toContain('createNetlifyAdapter');
+
+    // 'none' adapter
+    let noneServerFile: string | undefined = 'unset';
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [
+        react(),
+        ...sendary({
+          adapter: 'none',
+          onBuildEnd({ serverFile }) {
+            noneServerFile = serverFile;
+          },
+        }),
+      ],
+    });
+    expect(noneServerFile).toBeUndefined();
+    expect(existsSync(join(outDir, 'server', 'entry.mjs'))).toBe(true);
+    expect(existsSync(join(outDir, 'server', 'server.mjs'))).toBe(false);
+    expect(
+      JSON.parse(readFileSync(join(outDir, 'server', 'manifest.json'), 'utf-8')),
+    ).toMatchObject({
+      adapter: 'none',
+      server: null,
+    });
+
+    // Custom adapter
+    await build({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      plugins: [
+        react(),
+        ...sendary({
+          adapter: {
+            filename: 'custom.mjs',
+            generate: ({ entryImport, routes }) =>
+              `export { handler } from ${JSON.stringify(entryImport)};\nexport const routeCount = ${routes.length};\n`,
+          },
+        }),
+      ],
+    });
+    const customPath = join(outDir, 'server', 'custom.mjs');
+    expect(existsSync(customPath)).toBe(true);
+    expect(readFileSync(customPath, 'utf-8')).toContain('export const routeCount = 1;');
+  }, 30000);
 });
