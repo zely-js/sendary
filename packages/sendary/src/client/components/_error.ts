@@ -56,30 +56,6 @@ const ERROR_STYLES = `
   text-align: left;
 }
 
-.__sendary_error_link {
-  margin-top: 24px;
-  font-size: 13px;
-  font-weight: 500;
-  color: inherit;
-  opacity: 0.65;
-  text-decoration: none;
-  border-bottom: 1px solid transparent;
-  padding-bottom: 1px;
-  transition: opacity 140ms ease, border-color 140ms ease;
-}
-
-.__sendary_error_link:hover {
-  opacity: 1;
-  border-bottom-color: currentColor;
-}
-
-.__sendary_error_link:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 4px;
-  border-radius: 2px;
-  opacity: 1;
-}
-
 @media (max-width: 480px) {
   .__sendary_error_row {
     flex-direction: column;
@@ -122,14 +98,5 @@ export const DefaultError = ({ status, message, detail }: ErrorProps = defaultPr
         resolvedMessage,
       ),
     ]),
-    React.createElement(
-      'a',
-      {
-        key: 'home',
-        href: '/',
-        className: '__sendary_error_link',
-      },
-      'Go back home',
-    ),
   ]);
 };

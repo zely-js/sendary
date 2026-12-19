@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DefaultError } from '../components/_error';
 
 describe('DefaultError', () => {
-  it('renders the default 404 page with status, message, and home link', () => {
+  it('renders the default 404 page with status and message', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const html = renderToStaticMarkup(React.createElement(DefaultError));
@@ -13,8 +13,6 @@ describe('DefaultError', () => {
     expect(html).toContain('class="__sendary_error"');
     expect(html).toContain('>404<');
     expect(html).toContain('>Page not found<');
-    expect(html).toContain('href="/"');
-    expect(html).toContain('Go back home');
     expect(errorSpy).not.toHaveBeenCalled();
 
     errorSpy.mockRestore();
