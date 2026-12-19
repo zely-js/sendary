@@ -105,4 +105,102 @@ describe('Hybrid SSR Fetch handler and deployment adapters (FEAT-11)', () => {
     expect(resHeaders['content-type']).toContain('text/html');
     expect(resBody).toContain('settings');
   });
+
+  it('serves JSON page data for client-side SSR navigation via /_sendary/data', async () => {
+    const okData = await handler(
+      new Request('https://example.com/_sendary/data?path=%2Fusers%2F42%3Ftab%3Dlikes'),
+    );
+    expect(okData.status).toBe(200);
+    expect(okData.headers.get('content-type')).toContain('application/json');
+    expect(okData.headers.get('cache-control')).toBe('no-store');
+    expect(await okData.json()).toEqual({
+      props: { id: '42', tab: 'likes' },
+      status: 200,
+    });
+
+    const missingData = await handler(
+      new Request('https://example.com/_sendary/data?path=%2Fusers%2Fmissing'),
+    );
+    expect(missingData.status).toBe(404);
+    expect(await missingData.json()).toEqual({ props: {}, status: 404 });
+
+    const redirectData = await handler(
+      new Request('https://example.com/_sendary/data?path=%2Fusers%2Flegacy'),
+    );
+    expect(redirectData.status).toBe(200);
+    expect(await redirectData.json()).toEqual({
+      props: {},
+      status: 302,
+      redirect: '/users/modern',
+    });
+
+    const unmatchedData = await handler(
+      new Request('https://example.com/_sendary/data?path=%2Funknown'),
+    );
+    expect(unmatchedData.status).toBe(404);
+    expect(await unmatchedData.json()).toEqual({ props: {}, status: 404 });
+  });
+
+  it('serves static files before SSR fallback when createNodeAdapter receives staticDir', async () => {
+    const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { PassThrough } = await import('node:stream');
+
+    const staticDir = await mkdtemp(join(tmpdir(), 'sendary-static-adapter-'));
+    try {
+      await mkdir(join(staticDir, 'about'), { recursive: true });
+      await writeFile(join(staticDir, 'index.html'), '<h1>Static Home</h1>');
+      await writeFile(join(staticDir, 'about', 'index.html'), '<h1>Static About</h1>');
+
+      const listener = createNodeAdapter(handler, { staticDir });
+
+      const runMockRequest = async (reqUrl: string) => {
+        const resHeaders: Record<string, string> = {};
+        const stream = new PassThrough();
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+        const mockRes: any = Object.assign(stream, {
+          statusCode: 0,
+          setHeader: (k: string, v: string) => {
+            resHeaders[k.toLowerCase()] = v;
+          },
+        });
+        await listener(
+          {
+            url: reqUrl,
+            method: 'GET',
+            headers: { host: 'localhost:3000' },
+            socket: {},
+          } as any,
+          mockRes,
+        );
+        return {
+          statusCode: mockRes.statusCode,
+          headers: resHeaders,
+          body: Buffer.concat(chunks).toString('utf-8'),
+        };
+      };
+
+      const home = await runMockRequest('/');
+      expect(home.statusCode).toBe(200);
+      expect(home.headers['content-type']).toContain('text/html');
+      expect(home.body).toContain('Static Home');
+
+      const about = await runMockRequest('/about');
+      expect(about.statusCode).toBe(200);
+      expect(about.body).toContain('Static About');
+
+      // Falls through to SSR handler for dynamic route
+      const ssr = await runMockRequest('/users/99?tab=bio');
+      expect(ssr.statusCode).toBe(200);
+      expect(ssr.body).toContain('bio');
+
+      // Rejects path traversal attempts and falls through to 404
+      const traversal = await runMockRequest('/../package.json');
+      expect(traversal.statusCode).toBe(404);
+    } finally {
+      await rm(staticDir, { recursive: true, force: true });
+    }
+  });
 });

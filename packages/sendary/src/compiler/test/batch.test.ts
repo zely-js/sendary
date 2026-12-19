@@ -141,4 +141,45 @@ export default () => <div>{logo}{rawText}</div>;`,
     const indexServer = readFileSync(compiled['/index.tsx'].server, 'utf-8');
     expect(indexServer).toContain('react/jsx-runtime');
   });
+
+  it('classifies pages as ssr or ssg from exports and rejects conflicting exports', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sendary-render-mode-'));
+    const pagesDirectory = join(directory, 'pages');
+    const outdir = join(directory, 'output');
+
+    await mkdir(pagesDirectory, { recursive: true });
+    await writeFile(
+      join(pagesDirectory, 'index.tsx'),
+      'export function getStaticProps() { return { ok: true }; } export default () => null;',
+    );
+    await writeFile(join(pagesDirectory, 'about.tsx'), 'export default () => null;');
+    await writeFile(
+      join(pagesDirectory, 'profile.tsx'),
+      'export function getServerSideProps() { return { user: "ada" }; } export default () => null;',
+    );
+    await writeFile(
+      join(pagesDirectory, 'live.tsx'),
+      'export const dynamic = true; export default () => null;',
+    );
+
+    process.chdir(directory);
+    const compiled = await compilePages({ outdir });
+
+    expect(compiled['/index.tsx'].renderMode).toBe('ssg');
+    expect(compiled['/about.tsx'].renderMode).toBe('ssg');
+    expect(compiled['/profile.tsx'].renderMode).toBe('ssr');
+    expect(compiled['/live.tsx'].renderMode).toBe('ssr');
+
+    const conflictFile = join(pagesDirectory, 'conflict.tsx');
+    await writeFile(
+      conflictFile,
+      `export function getStaticProps() { return {}; }
+export function getServerSideProps() { return {}; }
+export default () => null;`,
+    );
+
+    await expect(compilePageBatch([conflictFile], { outdir })).rejects.toThrow(
+      /cannot export both getServerSideProps and getStaticProps\/getStaticParams/,
+    );
+  });
 });

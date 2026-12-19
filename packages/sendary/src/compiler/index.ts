@@ -13,12 +13,15 @@ import {
 } from './constants';
 import { generateOriginalServerFile, getExports } from './utils';
 import { assetPlugin, sideEffectPlugin, vmPlugin } from './plugin';
-import { viteAliasPlugin } from './vite-transform';
+import { stripServerExportsPlugin, viteAliasPlugin } from './vite-transform';
 import { changeExtension, normalizePath } from '~/utils/path';
+
+export type RenderMode = 'ssg' | 'ssr';
 
 export type CompiledPage = {
   client: string;
   server: string;
+  renderMode?: RenderMode;
   dependencies?: string[];
 };
 
@@ -44,14 +47,27 @@ async function preparePage(
     ? pagesDirOption
     : join(cwd, pagesDirOption);
 
+  const hasStaticProps = exports.includes(PAGE_STATIC_DATA_FUNCTION);
+  const hasStaticParams = exports.includes(PAGE_STATIC_PARAMS_FUNCTION);
+  const hasServerSideProps = exports.includes(PAGE_SERVER_SIDE_DATA_FUNCTION);
+  const hasDynamic = exports.includes(PAGE_DYNAMIC_EXPORT);
+
+  if (hasServerSideProps && (hasStaticProps || hasStaticParams)) {
+    throw new Error(
+      `[sendary/compiler] Page "${filename}" cannot export both ${PAGE_SERVER_SIDE_DATA_FUNCTION} and ${PAGE_STATIC_DATA_FUNCTION}/${PAGE_STATIC_PARAMS_FUNCTION}.`,
+    );
+  }
+
+  const renderMode: RenderMode = hasServerSideProps || hasDynamic ? 'ssr' : 'ssg';
+
   const intermediateFiles = await generateOriginalServerFile(
     filename,
     {
-      data: exports.includes(PAGE_STATIC_DATA_FUNCTION),
-      params: exports.includes(PAGE_STATIC_PARAMS_FUNCTION),
+      data: hasStaticProps,
+      params: hasStaticParams,
       default: exports.includes('__default'),
-      serverSideProps: exports.includes(PAGE_SERVER_SIDE_DATA_FUNCTION),
-      dynamic: exports.includes(PAGE_DYNAMIC_EXPORT),
+      serverSideProps: hasServerSideProps,
+      dynamic: hasDynamic,
     },
     cwd,
     pagesDirOption,
@@ -67,6 +83,7 @@ async function preparePage(
     outfiles: {
       client: join(outdirectory, 'client', changeExtension(relativeFilename, '.js')),
       server: join(outdirectory, 'server', changeExtension(relativeFilename, '.mjs')),
+      renderMode,
     },
   };
 }
@@ -115,6 +132,7 @@ export async function compilePageBatch(
           metafile: true,
           plugins: [
             viteAliasPlugin(options.aliases),
+            stripServerExportsPlugin(pages.map((page) => page.filename)),
             sideEffectPlugin(options),
             assetPlugin(undefined, ignoreAssets, options),
           ],

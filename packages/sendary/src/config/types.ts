@@ -1,5 +1,28 @@
 export type TrailingSlashPolicy = 'always' | 'never' | 'preserve';
 
+export type BuiltinServerAdapter = 'node' | 'cloudflare' | 'vercel' | 'netlify' | 'none';
+
+export interface CustomServerAdapterContext {
+  entryImport: string;
+  outDir: string;
+  serverOutDir: string;
+  base?: string;
+  routes: string[];
+}
+
+export interface CustomServerAdapter {
+  /**
+   * Output filename written inside `serverOutDir` (e.g. `'server.mjs'`, `'worker.mjs'`).
+   */
+  filename: string;
+  /**
+   * Generates the ESM source code for the adapter entrypoint.
+   */
+  generate: (ctx: CustomServerAdapterContext) => string;
+}
+
+export type ServerAdapterOption = BuiltinServerAdapter | CustomServerAdapter;
+
 export interface SitemapOptions {
   changefreq?: string;
   priority?: number;
@@ -20,6 +43,10 @@ export interface PageRenderedHookContext {
 export interface BuildEndHookContext {
   outDir: string;
   routes: string[];
+  ssrRoutes?: string[];
+  serverOutDir?: string;
+  serverEntry?: string;
+  serverFile?: string;
   staticManifest: Record<string, string | null>;
 }
 
@@ -60,6 +87,17 @@ export interface BaseConfig {
    * Generate `robots.txt` during production build.
    */
   robots?: boolean | RobotsOptions;
+  /**
+   * Target runtime adapter for the auto-generated SSR server entrypoint.
+   * @default 'node'
+   */
+  adapter?: ServerAdapterOption;
+  /**
+   * Output directory for SSR server files (`entry.mjs`, adapter entrypoint, `manifest.json`),
+   * resolved relative to project root or as an absolute path.
+   * @default '<outDir>/server'
+   */
+  serverOutDir?: string;
   /**
    * Called after all static routes have been resolved before rendering.
    */

@@ -11,10 +11,11 @@ import { BaseConfig } from '~/config/types';
 import { initialize, writePagesModule } from '~/core';
 import { invalidateIndexHtmlCache } from '~/core/index.html';
 import { writeRoutesDts } from '~/core/routes-dts';
-import { compilePages } from '~/core/routing';
+import { compilePages, CompiledRouteEntry } from '~/core/routing';
 import { compilePageBatch } from '~/compiler';
 import { matchUrlToRoute } from '~/utils/params';
 import {
+  PAGE_SERVER_SIDE_DATA_FUNCTION,
   PAGE_STATIC_DATA_FUNCTION,
   PAGE_STATIC_PARAMS_FUNCTION,
 } from '~/compiler/constants';
@@ -65,18 +66,10 @@ export function sendary(options?: BaseConfig): Plugin[] {
   const sharedState: SharedBuildState = {};
   const _manifest_object: PageManifest[] = [];
 
-  let _pages: Record<
-    string,
-    { server: string; client: string; source?: string; dependencies?: string[] }
-  >;
+  let _pages: Record<string, CompiledRouteEntry>;
   const depToRouteKeys = new Map<string, Set<string>>();
 
-  function rebuildDepIndex(
-    pagesMap: Record<
-      string,
-      { server: string; client: string; source?: string; dependencies?: string[] }
-    >,
-  ) {
+  function rebuildDepIndex(pagesMap: Record<string, CompiledRouteEntry>) {
     depToRouteKeys.clear();
     for (const [routeKey, page] of Object.entries(pagesMap || {})) {
       if (!page) continue;
@@ -137,7 +130,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
       const layouts = isSpecialRouteKey(pagePath)
         ? []
         : resolveLayoutChain(pagePath, allKeys);
-      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, catchAllParams: ${JSON.stringify(converted.catchAllParams ?? [])}, optionalCatchAllParams: ${JSON.stringify(converted.optionalCatchAllParams ?? [])}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}, layouts: ${JSON.stringify(layouts)}}`;
+      const renderMode = rawManif[pagePath].renderMode ?? 'ssg';
+      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, catchAllParams: ${JSON.stringify(converted.catchAllParams ?? [])}, optionalCatchAllParams: ${JSON.stringify(converted.optionalCatchAllParams ?? [])}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}, renderMode: ${JSON.stringify(renderMode)}, layouts: ${JSON.stringify(layouts)}}`;
 
       manifest.push(code);
       _manifest_object.push({
@@ -149,6 +143,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         optionalCatchAllParams: converted.optionalCatchAllParams ?? [],
         buildPath: relativePath,
         buildServerPath: rawManif[pagePath].server,
+        renderMode,
         layouts,
       });
     }
@@ -425,7 +420,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
             const clientURL = new URL(page, 'http://localhost');
 
-            const pageManifest = findPage(page);
+            const pageManifest = findPage(clientURL.pathname);
             const routeKey = normalizeRouteKey(clientURL.pathname);
 
             res.setHeader('Content-Type', 'application/json');
@@ -446,7 +441,51 @@ export function sendary(options?: BaseConfig): Plugin[] {
                 optionalCatchAllParams: pageManifest.optionalCatchAllParams,
               });
 
-              let data = {};
+              let data: any = {};
+
+              if (serverModule[PAGE_SERVER_SIDE_DATA_FUNCTION]) {
+                const protocol = (req.socket as any)?.encrypted ? 'https' : 'http';
+                const host = req.headers.host || 'localhost';
+                const headers = new Headers();
+                for (const [k, v] of Object.entries(req.headers)) {
+                  if (Array.isArray(v)) {
+                    for (const item of v) headers.append(k, item);
+                  } else if (v !== undefined) {
+                    headers.set(k, v);
+                  }
+                }
+                const request = new Request(
+                  `${protocol}://${host}${clientURL.pathname}${clientURL.search}`,
+                  {
+                    method: req.method || 'GET',
+                    headers,
+                  },
+                );
+
+                data = await serverModule[PAGE_SERVER_SIDE_DATA_FUNCTION]({
+                  request,
+                  params: params ?? {},
+                  pathname: routeKey,
+                  query: clientURL.searchParams,
+                  headers,
+                });
+
+                if (isNotFoundResult(data)) {
+                  return res.end(JSON.stringify({ props: {}, status: 404 }));
+                }
+
+                if (isRedirectResult(data)) {
+                  return res.end(
+                    JSON.stringify({
+                      props: {},
+                      status: data.redirect.status ?? 307,
+                      redirect: data.redirect.destination,
+                    }),
+                  );
+                }
+
+                return res.end(JSON.stringify({ props: data ?? {}, status: 200 }));
+              }
 
               if (serverModule[PAGE_STATIC_PARAMS_FUNCTION]) {
                 const availableParams = await serverModule[PAGE_STATIC_PARAMS_FUNCTION]();

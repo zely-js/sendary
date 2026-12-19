@@ -1,8 +1,16 @@
 import { dirname, isAbsolute, join, parse, relative } from 'node:path';
-import { CompileTarget, compilePageBatch } from '~/compiler';
+import { CompileTarget, RenderMode, compilePageBatch } from '~/compiler';
 import { CompileOptions } from '~/config/types';
 import { scanPageFiles } from '~/utils/fs';
 import { prettyURL } from '~/utils/url';
+
+export type CompiledRouteEntry = {
+  server: string;
+  client: string;
+  renderMode?: RenderMode;
+  source?: string;
+  dependencies?: string[];
+};
 
 /**
  * Compiles every page under `<cwd>/pages` and maps each route to its client and server modules.
@@ -12,12 +20,7 @@ export async function compilePages(
   compileOptions?: CompileOptions,
   ignoreAssets: boolean = false,
   target: CompileTarget = 'all',
-): Promise<
-  Record<
-    string,
-    { server: string; client: string; source?: string; dependencies?: string[] }
-  >
-> {
+): Promise<Record<string, CompiledRouteEntry>> {
   const pagesDirOption = compileOptions?.pagesDir ?? 'pages';
   const baseDir = isAbsolute(pagesDirOption)
     ? pagesDirOption
@@ -26,10 +29,7 @@ export async function compilePages(
     extensions: compileOptions?.extensions,
     ignore: compileOptions?.ignore,
   });
-  const output: Record<
-    string,
-    { server: string; client: string; source?: string; dependencies?: string[] }
-  > = {};
+  const output: Record<string, CompiledRouteEntry> = {};
 
   const compiledPages = await compilePageBatch(
     pages,

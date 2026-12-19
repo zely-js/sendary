@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { Plugin as EsbuildPlugin } from 'esbuild';
 import oxc from 'oxc-parser';
 import type { Alias, AliasOptions } from 'vite';
+import { normalizePath } from '~/utils/path';
 
 import {
   PAGE_DYNAMIC_EXPORT,
@@ -95,6 +98,45 @@ export async function stripServerExports(
   }
 
   return { code: output, stripped: true };
+}
+
+/**
+ * Esbuild plugin that strips server-only exports (`getStaticProps`,
+ * `getStaticParams`, `getServerSideProps`, `dynamic`) from page modules during
+ * the browser build so helpers like `defineStaticProps` / `defineServerSideProps`
+ * never leak Node-only imports into client bundles.
+ */
+export function stripServerExportsPlugin(pageFilenames: string[]): EsbuildPlugin {
+  const targetFiles = new Set(pageFilenames.map((file) => normalizePath(file)));
+
+  return {
+    name: 'sendary/strip-server-exports',
+    setup(build) {
+      build.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, async (args) => {
+        if (!targetFiles.has(normalizePath(args.path))) {
+          return null;
+        }
+
+        const source = await readFile(args.path, 'utf-8');
+        const { code, stripped } = await stripServerExports(source, args.path);
+        if (!stripped) {
+          return null;
+        }
+
+        const ext = extname(args.path).toLowerCase();
+        const loader =
+          ext === '.tsx'
+            ? 'tsx'
+            : ext === '.ts' || ext === '.mts' || ext === '.cts'
+              ? 'ts'
+              : ext === '.jsx'
+                ? 'jsx'
+                : 'js';
+
+        return { contents: code, loader };
+      });
+    },
+  };
 }
 
 /**
