@@ -21,6 +21,7 @@ import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/u
 import { collectCssFiles, collectJavaScriptFiles } from './ssr';
 
 export interface ServerBuildResult {
+  outDir: string;
   entryFile: string;
   serverFile?: string;
   adapter: string;
@@ -30,7 +31,7 @@ export interface ServerBuildResult {
 
 function resolveAdapterOutput(
   adapter: ServerAdapterOption,
-  ctx: { outDir: string; base?: string; routes: string[] },
+  ctx: { outDir: string; serverOutDir: string; base?: string; routes: string[] },
 ): { name: string; filename: string; content: string } | null {
   if (adapter === 'none') {
     return null;
@@ -43,6 +44,7 @@ function resolveAdapterOutput(
       content: adapter.generate({
         entryImport: './entry.mjs',
         outDir: ctx.outDir,
+        serverOutDir: ctx.serverOutDir,
         base: ctx.base,
         routes: ctx.routes,
       }),
@@ -86,7 +88,9 @@ export default createNetlifyAdapter(handler);
 `,
       };
     case 'node':
-    default:
+    default: {
+      const relativeStaticDir =
+        relative(ctx.serverOutDir, ctx.outDir).replace(/\\/g, '/') || '.';
       return {
         name: 'node',
         filename: 'server.mjs',
@@ -98,7 +102,7 @@ import { createNodeAdapter } from 'sendary/server';
 import { handler } from './entry.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const staticDir = resolve(__dirname, '..');
+const staticDir = resolve(__dirname, ${JSON.stringify(relativeStaticDir)});
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST;
 
@@ -114,6 +118,7 @@ server.listen(port, host, () => {
 });
 `,
       };
+    }
   }
 }
 
@@ -137,6 +142,7 @@ export async function createServerBuild(
     base?: string;
     compileOutDir?: string;
     adapter?: ServerAdapterOption;
+    serverOutDir?: string;
   },
 ): Promise<ServerBuildResult | null> {
   const cwd = process.cwd();
@@ -295,7 +301,10 @@ export default handler;
 
   await writeFile(intermediateEntry, entrySource, 'utf-8');
 
-  const serverOutDir = resolve(cwd, outdir, 'server');
+  const resolvedOutDir = resolve(cwd, outdir);
+  const serverOutDir = options?.serverOutDir
+    ? resolve(cwd, options.serverOutDir)
+    : resolve(resolvedOutDir, 'server');
   await mkdir(serverOutDir, { recursive: true });
 
   const entryFile = join(serverOutDir, 'entry.mjs');
@@ -320,7 +329,8 @@ export default handler;
 
   const adapterOption: ServerAdapterOption = options?.adapter ?? 'node';
   const adapterOutput = resolveAdapterOutput(adapterOption, {
-    outDir: resolve(cwd, outdir),
+    outDir: resolvedOutDir,
+    serverOutDir,
     base: options?.base,
     routes: ssrPageKeys,
   });
@@ -356,6 +366,7 @@ export default handler;
   );
 
   return {
+    outDir: serverOutDir,
     entryFile,
     serverFile,
     adapter: adapterName,

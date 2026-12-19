@@ -286,6 +286,7 @@ export function sendaryBuild(
           base: viteConfig.base,
           compileOutDir,
           adapter: baseConfig.adapter,
+          serverOutDir: baseConfig.serverOutDir,
         },
       );
 
@@ -302,6 +303,7 @@ export function sendaryBuild(
           outDir,
           routes: renderedRoutes,
           ssrRoutes: serverBuild?.routes ?? [],
+          serverOutDir: serverBuild?.outDir,
           serverEntry: serverBuild?.entryFile,
           serverFile: serverBuild?.serverFile,
           staticManifest,
