@@ -3305,10 +3305,10 @@ sendary@2.0.0-beta.0:
     esbuild "^0.25.8"
     oxc-parser "^0.79.1"
 
-serpack@^0.2.0:
-  version "0.2.0"
-  resolved "https://registry.yarnpkg.com/serpack/-/serpack-0.2.0.tgz#47373028207dffb22f193f4683be041e21707aff"
-  integrity sha512-5tWWGrWF1GEgGXf21jFfwFwAgdC4Nj9+0YpaOe2Gh9kTHI2ibEFGhGZYYKqYbxgESu1XS4gIB22/+iCtpyIN2Q==
+serpack@^0.2.1:
+  version "0.2.1"
+  resolved "https://registry.yarnpkg.com/serpack/-/serpack-0.2.1.tgz#d1674cb209e1369f65ec10c1ce00fc279cbb34f3"
+  integrity sha512-A3rHQ0X/nl3FTEkjvBMKntnL+H1ENpwj/pR5lWGbo8sId1jAA7qxfaYDa6zuIBkGarZstBijyVsws3KtDaSoPQ==
   dependencies:
     "@jridgewell/gen-mapping" "^0.3.13"
     "@jridgewell/remapping" "^2.3.5"
