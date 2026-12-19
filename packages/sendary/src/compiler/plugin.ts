@@ -29,7 +29,6 @@ const DEFAULT_ASSET_EXTENSIONS = [
   '.ogg',
   '.mp3',
   '.wav',
-  '.json',
   '.wasm',
 ];
 

@@ -182,4 +182,37 @@ export default () => null;`,
       /cannot export both getServerSideProps and getStaticProps\/getStaticParams/,
     );
   });
+
+  it('bundles JSON imports in server and ignoreAssets client builds', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sendary-json-import-'));
+    const pagesDirectory = join(directory, 'pages');
+    const outdir = join(directory, 'output');
+    const dataFile = join(directory, 'posts.json');
+    const pageFile = join(pagesDirectory, 'index.tsx');
+
+    await mkdir(pagesDirectory, { recursive: true });
+    await writeFile(dataFile, JSON.stringify({ hello: { image: '/img/a.png' } }));
+    await writeFile(
+      pageFile,
+      `import posts from '../posts.json';
+export function getStaticParams() {
+  return Object.keys(posts).map((slug) => ({ slug }));
+}
+export default () => <div>{posts.hello.image}</div>;`,
+    );
+
+    process.chdir(directory);
+    const compiled = await compilePageBatch([pageFile], { outdir }, true);
+
+    const clientCode = readFileSync(compiled[pageFile].client, 'utf-8');
+    const serverCode = readFileSync(compiled[pageFile].server, 'utf-8');
+
+    expect(clientCode).not.toContain('sendary:ignore');
+    expect(clientCode).toContain('/img/a.png');
+    expect(serverCode).not.toContain('sendary:ignore');
+    expect(serverCode).toContain('/img/a.png');
+    expect(
+      compiled[pageFile].dependencies?.some((dep) => dep.includes('posts.json')),
+    ).toBe(true);
+  });
 });
