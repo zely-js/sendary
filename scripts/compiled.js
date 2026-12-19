@@ -2,160 +2,233 @@
   var __serpack_module_cache__={};
   function __serpack_require__(id){
     if (!id.startsWith("sp:")) return require(id);
-    if (__serpack_module_cache__[id.slice(3)]) return __serpack_module_cache__[id.slice(3)];
+    var key=id.slice(3);
+    if (__serpack_module_cache__[key]) return __serpack_module_cache__[key];
     const module={exports:{}};
-    __serpack_module_cache__[id.slice(3)]="__serpack_module_pending__";
-    modules[id.slice(3)].call(module.exports, __serpack_require__, require, module, module.exports);
-    __serpack_module_cache__[id.slice(3)]=module.exports;
+    __serpack_module_cache__[key]="__serpack_module_pending__";
+    modules[key].call(module.exports, __serpack_require__, require, module, module.exports);
+    __serpack_module_cache__[key]=module.exports;
     return module.exports;
   }
+  __serpack_require__.resolve=require.resolve;
+  __serpack_require__.cache=require.cache;
   module.exports=__serpack_require__("sp:0");
 })({
-/* D:\nudo\scripts\build.ts */ "0": (function(__serpack_require__,__non_serpack_require__,module,exports) { Object.defineProperty(exports, "__esModule", {
-  value: !0
+/* [0] scripts\build.ts */
+"0": (function(require,__non_serpack_require__,module,exports) {
+Object.defineProperty(exports, "__esModule", {
+    value: true
 });
-const e = __serpack_require__("esbuild"), r = __serpack_require__("esbuild-node-externals"), t = __serpack_require__("node:fs"), n = (function (e, r) {
-  if (e && e.__esModule) return e;
-  if (null === e || "object" != typeof e && "function" != typeof e) return {
-    default: e
-  };
-  var t = c(r);
-  if (t && t.has(e)) return t.get(e);
-  var n = {
-    __proto__: null
-  }, o = Object.defineProperty && Object.getOwnPropertyDescriptor;
-  for (var i in e) if ("default" !== i && Object.prototype.hasOwnProperty.call(e, i)) {
-    var s = o ? Object.getOwnPropertyDescriptor(e, i) : null;
-    s && (s.get || s.set) ? Object.defineProperty(n, i, s) : n[i] = e[i];
-  }
-  return (n.default = e, t && t.set(e, n), n);
-})(__serpack_require__("glob")), o = __serpack_require__("node:path"), i = __serpack_require__('sp:1');
-function c(e) {
-  if ("function" != typeof WeakMap) return null;
-  var r = new WeakMap(), t = new WeakMap();
-  return (c = function (e) {
-    return e ? t : r;
-  })(e);
-}
-const s = n.globSync(['packages/**/*/build.json']), u = !process.argv.includes('--dev');
-for (const n of s) {
-  console.log(`> ${((0, o.join))(process.cwd(), n)}`);
-  let c = JSON.parse(((0, t.readFileSync))(((0, o.join))(process.cwd(), n), 'utf-8')), s = ((0, o.dirname))(n), a = ((0, o.join))(s, 'dist'), l = ((0, o.join))(s, 'types');
-  (((0, t.existsSync))(a) && ((0, t.rmSync))(a, {
-    recursive: !0,
-    force: !0
-  }), ((0, t.existsSync))(l) && ((0, t.rmSync))(l, {
-    recursive: !0,
-    force: !0
-  }));
-  let p = {
-    entryPoints: c.map(e => ((0, o.join))(s, e)),
-    logLevel: 'info',
-    platform: 'node',
-    outbase: ((0, o.join))(s, './src'),
-    outdir: ((0, o.join))(s, './dist'),
-    metafile: !0,
-    external: ['$sendary-manifest', '$sendary-client', '$sendary-router', '$sendary-pages'],
-    jsx: 'automatic',
-    plugins: [((0, r.nodeExternalsPlugin))({
-      packagePath: ((0, o.join))(s, 'package.json')
-    }), i.esmSplitCodeToCjs]
-  };
-  (console.log(a), ((0, e.build))((function (e, r) {
-    return (r = null != r ? r : {}, Object.getOwnPropertyDescriptors ? Object.defineProperties(e, Object.getOwnPropertyDescriptors(r)) : (function (e, r) {
-      var t = Object.keys(e);
-      if (Object.getOwnPropertySymbols) {
-        var n = Object.getOwnPropertySymbols(e);
-        t.push.apply(t, n);
-      }
-      return t;
-    })(Object(r)).forEach(function (t) {
-      Object.defineProperty(e, t, Object.getOwnPropertyDescriptor(r, t));
-    }), e);
-  })((function (e) {
-    for (var r = 1; r < arguments.length; r++) {
-      var t = null != arguments[r] ? arguments[r] : {}, n = Object.keys(t);
-      ("function" == typeof Object.getOwnPropertySymbols && (n = n.concat(Object.getOwnPropertySymbols(t).filter(function (e) {
-        return Object.getOwnPropertyDescriptor(t, e).enumerable;
-      }))), n.forEach(function (r) {
-        var n;
-        (n = t[r], (r in e) ? Object.defineProperty(e, r, {
-          value: n,
-          enumerable: !0,
-          configurable: !0,
-          writable: !0
-        }) : e[r] = n);
-      }));
-    }
-    return e;
-  })({}, p), {
-    format: 'esm',
-    bundle: !0,
-    chunkNames: 'chunks/[hash]',
-    minifySyntax: !0,
-    outExtension: {
-      '.js': '.mjs'
-    },
-    define: {
-      __DEV__: (!u).toString()
-    }
-  })));
-}
- }),
-/* D:\nudo\scripts\splitting.ts */ "1": (function(__serpack_require__,__non_serpack_require__,module,exports) { var e;
-(Object.defineProperty(exports, "__esModule", {
-  value: !0
-}), Object.defineProperty(exports, "esmSplitCodeToCjs", {
-  enumerable: !0,
-  get: function () {
-    return o;
-  }
-}));
-const t = (e = __serpack_require__("esbuild")) && e.__esModule ? e : {
-  default: e
-};
-function n(e, t, n, o, r, i, u) {
-  try {
-    var s = e[i](u), l = s.value;
-  } catch (e) {
-    n(e);
-    return;
-  }
-  s.done ? t(l) : Promise.resolve(l).then(o, r);
-}
-const o = {
-  name: 'esmSplitCodeToCjs',
-  setup(e) {
-    e.onEnd(o => {
-      var r;
-      return ((r = function* () {
-        var n, r;
-        let i = Object.keys(null != (r = null == (n = o.metafile) ? void 0 : n.outputs) ? r : {}).filter(e => e.endsWith('mjs') || e.endsWith('js'));
-        yield t.default.build({
-          outdir: e.initialOptions.outdir,
-          entryPoints: i,
-          allowOverwrite: !0,
-          format: 'cjs',
-          logLevel: 'info',
-          outExtension: {
-            '.js': '.js'
-          }
+const _esbuild = require("esbuild");
+const _esbuildnodeexternals = require("esbuild-node-externals");
+const _nodefs = require("node:fs");
+const _glob = /*#__PURE__*/ _interop_require_wildcard(require("glob"));
+const _nodepath = require("node:path");
+const _sp1 = require("sp:1");
+function _define_property(obj, key, value) {
+    if (key in obj) {
+        Object.defineProperty(obj, key, {
+            value: value,
+            enumerable: true,
+            configurable: true,
+            writable: true
         });
-      }, function () {
-        var e = this, t = arguments;
-        return new Promise(function (o, i) {
-          var u = r.apply(e, t);
-          function s(e) {
-            n(u, o, i, s, l, "next", e);
-          }
-          function l(e) {
-            n(u, o, i, s, l, "throw", e);
-          }
-          s(void 0);
+    } else obj[key] = value;
+    return obj;
+}
+function _getRequireWildcardCache(nodeInterop) {
+    if (typeof WeakMap !== "function") return null;
+    var cacheBabelInterop = new WeakMap();
+    var cacheNodeInterop = new WeakMap();
+    return (_getRequireWildcardCache = function(nodeInterop) {
+        return nodeInterop ? cacheNodeInterop : cacheBabelInterop;
+    })(nodeInterop);
+}
+function _interop_require_wildcard(obj, nodeInterop) {
+    if (!nodeInterop && obj && obj.__esModule) return obj;
+    if (obj === null || typeof obj !== "object" && typeof obj !== "function") return {
+        default: obj
+    };
+    var cache = _getRequireWildcardCache(nodeInterop);
+    if (cache && cache.has(obj)) return cache.get(obj);
+    var newObj = {
+        __proto__: null
+    };
+    var hasPropertyDescriptor = Object.defineProperty && Object.getOwnPropertyDescriptor;
+    for(var key in obj){
+        if (key !== "default" && Object.prototype.hasOwnProperty.call(obj, key)) {
+            var desc = hasPropertyDescriptor ? Object.getOwnPropertyDescriptor(obj, key) : null;
+            if (desc && (desc.get || desc.set)) Object.defineProperty(newObj, key, desc);
+            else newObj[key] = obj[key];
+        }
+    }
+    newObj.default = obj;
+    if (cache) cache.set(obj, newObj);
+    return newObj;
+}
+function _object_spread(target) {
+    for(var i = 1; i < arguments.length; i++){
+        var source = arguments[i] != null ? arguments[i] : {};
+        var ownKeys = Object.keys(source);
+        if (typeof Object.getOwnPropertySymbols === "function") {
+            ownKeys = ownKeys.concat(Object.getOwnPropertySymbols(source).filter(function(sym) {
+                return Object.getOwnPropertyDescriptor(source, sym).enumerable;
+            }));
+        }
+        ownKeys.forEach(function(key) {
+            _define_property(target, key, source[key]);
         });
-      }))();
-    });
-  }
+    }
+    return target;
+}
+function ownKeys(object, enumerableOnly) {
+    var keys = Object.keys(object);
+    if (Object.getOwnPropertySymbols) {
+        var symbols = Object.getOwnPropertySymbols(object);
+        if (enumerableOnly) {
+            symbols = symbols.filter(function(sym) {
+                return Object.getOwnPropertyDescriptor(object, sym).enumerable;
+            });
+        }
+        keys.push.apply(keys, symbols);
+    }
+    return keys;
+}
+function _object_spread_props(target, source) {
+    source = source != null ? source : {};
+    if (Object.getOwnPropertyDescriptors) Object.defineProperties(target, Object.getOwnPropertyDescriptors(source));
+    else {
+        ownKeys(Object(source)).forEach(function(key) {
+            Object.defineProperty(target, key, Object.getOwnPropertyDescriptor(source, key));
+        });
+    }
+    return target;
+}
+const buildPkgs = _glob.globSync([
+    'packages/**/*/build.json'
+]);
+const isProd = !process.argv.includes('--dev');
+for (const pkg of buildPkgs){
+    console.log(`> ${(0, _nodepath.join)(process.cwd(), pkg)}`);
+    const config = JSON.parse((0, _nodefs.readFileSync)((0, _nodepath.join)(process.cwd(), pkg), 'utf-8'));
+    const buildBase = (0, _nodepath.dirname)(pkg);
+    const outdir = (0, _nodepath.join)(buildBase, 'dist');
+    const outdirTypes = (0, _nodepath.join)(buildBase, 'types');
+    if ((0, _nodefs.existsSync)(outdir)) {
+        (0, _nodefs.rmSync)(outdir, {
+            recursive: true,
+            force: true
+        });
+    }
+    if ((0, _nodefs.existsSync)(outdirTypes)) {
+        (0, _nodefs.rmSync)(outdirTypes, {
+            recursive: true,
+            force: true
+        });
+    }
+    const baseConfig = {
+        entryPoints: config.map((entry)=>(0, _nodepath.join)(buildBase, entry)),
+        logLevel: 'info',
+        platform: 'node',
+        outbase: (0, _nodepath.join)(buildBase, './src'),
+        outdir: (0, _nodepath.join)(buildBase, './dist'),
+        metafile: true,
+        external: [
+            '$sendary-manifest',
+            '$sendary-client',
+            '$sendary-router',
+            '$sendary-pages'
+        ],
+        jsx: 'automatic',
+        plugins: [
+            (0, _esbuildnodeexternals.nodeExternalsPlugin)({
+                packagePath: (0, _nodepath.join)(buildBase, 'package.json')
+            }),
+            _sp1.esmSplitCodeToCjs
+        ]
+    };
+    console.log(outdir);
+    const esmBuild = ()=>(0, _esbuild.build)(_object_spread_props(_object_spread({}, baseConfig), {
+            format: 'esm',
+            bundle: true,
+            chunkNames: 'chunks/[hash]',
+            minifySyntax: true,
+            outExtension: {
+                '.js': '.mjs'
+            },
+            define: {
+                __DEV__: (!isProd).toString()
+            }
+        }));
+    esmBuild();
+}
+
+}),
+/* [1] scripts\splitting.ts */
+"1": (function(require,__non_serpack_require__,module,exports) {
+// https://github.com/evanw/esbuild/issues/16#issuecomment-1817213133
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+Object.defineProperty(exports, "esmSplitCodeToCjs", {
+    enumerable: true,
+    get: function() {
+        return esmSplitCodeToCjs;
+    }
+});
+const _esbuild = /*#__PURE__*/ _interop_require_default(require("esbuild"));
+function asyncGeneratorStep(gen, resolve, reject, _next, _throw, key, arg) {
+    try {
+        var info = gen[key](arg);
+        var value = info.value;
+    } catch (error) {
+        reject(error);
+        return;
+    }
+    if (info.done) resolve(value);
+    else Promise.resolve(value).then(_next, _throw);
+}
+function _async_to_generator(fn) {
+    return function() {
+        var self = this, args = arguments;
+        return new Promise(function(resolve, reject) {
+            var gen = fn.apply(self, args);
+            function _next(value) {
+                asyncGeneratorStep(gen, resolve, reject, _next, _throw, "next", value);
+            }
+            function _throw(err) {
+                asyncGeneratorStep(gen, resolve, reject, _next, _throw, "throw", err);
+            }
+            _next(undefined);
+        });
+    };
+}
+function _interop_require_default(obj) {
+    return obj && obj.__esModule ? obj : {
+        default: obj
+    };
+}
+const esmSplitCodeToCjs = {
+    name: 'esmSplitCodeToCjs',
+    setup (build) {
+        build.onEnd((result)=>_async_to_generator(function*() {
+                var _ref;
+                var _result_metafile;
+                const outFiles = Object.keys((_ref = (_result_metafile = result.metafile) === null || _result_metafile === void 0 ? void 0 : _result_metafile.outputs) !== null && _ref !== void 0 ? _ref : {});
+                const jsFiles = outFiles.filter((f)=>f.endsWith('mjs') || f.endsWith('js'));
+                yield _esbuild.default.build({
+                    outdir: build.initialOptions.outdir,
+                    entryPoints: jsFiles,
+                    allowOverwrite: true,
+                    format: 'cjs',
+                    logLevel: 'info',
+                    outExtension: {
+                        '.js': '.js'
+                    }
+                });
+            })());
+    }
 };
- }),
+
+}),
 });
