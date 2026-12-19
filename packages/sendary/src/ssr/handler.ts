@@ -1,11 +1,15 @@
 import type { PageManifest } from '$sendary-manifest';
 import { DefaultError } from '~/client/components/_error';
 import { DefaultLayout } from '~/client/components/_layout';
-import { findPage } from '~/utils/find';
+import { findMatchingRoute, findPage } from '~/utils/find';
 import { matchUrlToRoute } from '~/utils/params';
 import { normalizeRouteKey } from '~/utils/url';
 import { serverRendering } from '~/vite/builder/ssr';
 import {
+  API_HTTP_METHODS,
+  ApiHttpMethod,
+  ApiRouteContext,
+  ApiRouteHandlers,
   isNotFoundResult,
   isRedirectResult,
   SendaryErrorComponent,
@@ -23,8 +27,22 @@ export interface DynamicRouteEntry {
   scripts?: string[];
 }
 
+export interface ApiRouteManifest {
+  path: string;
+  regexp: RegExp;
+  params: string[];
+  catchAllParams?: string[];
+  optionalCatchAllParams?: string[];
+}
+
+export interface ApiRouteEntry {
+  manifest: ApiRouteManifest;
+  handlers: ApiRouteHandlers;
+}
+
 export interface RequestHandlerOptions {
-  routes: DynamicRouteEntry[];
+  routes?: DynamicRouteEntry[];
+  apiRoutes?: ApiRouteEntry[];
   template?: string;
   ErrorComponent?: SendaryErrorComponent;
   DefaultLayoutComponent?: SendaryLayout;
@@ -32,6 +50,103 @@ export interface RequestHandlerOptions {
 }
 
 export type FetchHandler = (request: Request) => Promise<Response>;
+
+/**
+ * Extracts supported HTTP method handlers (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`)
+ * from an API route module namespace.
+ */
+export function extractApiHandlers(mod: Record<string, unknown>): ApiRouteHandlers {
+  const handlers: ApiRouteHandlers = {};
+  for (const method of API_HTTP_METHODS) {
+    const fn = mod[method];
+    if (typeof fn === 'function') {
+      handlers[method] = fn as ApiRouteHandlers[typeof method];
+    }
+  }
+  return handlers;
+}
+
+/**
+ * Dispatches an incoming Fetch `Request` to a matching API route entry.
+ * Returns `null` when no API route matches the given `pathname`.
+ */
+export async function dispatchApiRoute(
+  request: Request,
+  pathname: string,
+  apiRoutes: ApiRouteEntry[],
+): Promise<Response | null> {
+  if (apiRoutes.length === 0) return null;
+
+  const matchedManifest = findMatchingRoute(
+    pathname,
+    apiRoutes.map((entry) => entry.manifest),
+  );
+  if (!matchedManifest) return null;
+
+  const entry = apiRoutes.find((item) => item.manifest.path === matchedManifest.path);
+  if (!entry) return null;
+
+  const method = (request.method || 'GET').toUpperCase() as ApiHttpMethod;
+  const definedMethods = API_HTTP_METHODS.filter(
+    (m) => typeof entry.handlers[m] === 'function',
+  );
+  const allowedSet = new Set<string>(definedMethods);
+  if (allowedSet.has('GET')) {
+    allowedSet.add('HEAD');
+  }
+  if (definedMethods.length > 0) {
+    allowedSet.add('OPTIONS');
+  }
+  const allowHeader = Array.from(allowedSet).join(', ');
+
+  const url = new URL(request.url, 'http://localhost');
+  const params =
+    matchUrlToRoute(pathname, {
+      regex: matchedManifest.regexp,
+      params: matchedManifest.params,
+      catchAllParams: matchedManifest.catchAllParams,
+      optionalCatchAllParams: matchedManifest.optionalCatchAllParams,
+    }) ?? {};
+
+  const ctx: ApiRouteContext = {
+    request,
+    params,
+    pathname,
+    query: url.searchParams,
+    headers: request.headers,
+  };
+
+  const handler = entry.handlers[method];
+  if (typeof handler === 'function') {
+    return await handler(ctx);
+  }
+
+  if (method === 'HEAD' && typeof entry.handlers.GET === 'function') {
+    const getResponse = await entry.handlers.GET(ctx);
+    return new Response(null, {
+      status: getResponse.status,
+      statusText: getResponse.statusText,
+      headers: getResponse.headers,
+    });
+  }
+
+  if (method === 'OPTIONS' && definedMethods.length > 0) {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        allow: allowHeader,
+      },
+    });
+  }
+
+  return new Response(JSON.stringify({ error: 'Method Not Allowed' }), {
+    status: 405,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      ...(allowHeader ? { allow: allowHeader } : {}),
+    },
+  });
+}
 
 const DEFAULT_TEMPLATE =
   '<!doctype html><html><head><meta charset="utf-8" /></head><body><div id="_app"></div></body></html>';
@@ -61,16 +176,26 @@ function jsonResponse(payload: unknown, status = 200): Response {
  * for hybrid SSR / on-demand routes and client-side SSR data requests.
  */
 export function createRequestHandler(options: RequestHandlerOptions): FetchHandler {
+  const routes = options.routes ?? [];
+  const apiRoutes = options.apiRoutes ?? [];
   const template = options.template ?? DEFAULT_TEMPLATE;
   const ErrorComponent = options.ErrorComponent ?? DefaultError;
   const fallbackLayout = options.DefaultLayoutComponent ?? DefaultLayout;
-  const manifests = options.routes.map((r) => r.manifest);
-  const routeByPath = new Map(options.routes.map((r) => [r.manifest.path, r]));
+  const manifests = routes.map((r) => r.manifest);
+  const routeByPath = new Map(routes.map((r) => [r.manifest.path, r]));
 
   return async function handleRequest(request: Request): Promise<Response> {
     const url = new URL(request.url, 'http://localhost');
     const strippedPathname = stripBasePath(url.pathname, options.base);
     const isDataRequest = normalizeRouteKey(strippedPathname) === '/_sendary/data';
+
+    if (!isDataRequest && apiRoutes.length > 0) {
+      const apiPathname = normalizeRouteKey(strippedPathname);
+      const apiResponse = await dispatchApiRoute(request, apiPathname, apiRoutes);
+      if (apiResponse) {
+        return apiResponse;
+      }
+    }
 
     const targetUrl = isDataRequest
       ? new URL(url.searchParams.get('path') || '/', url.origin)

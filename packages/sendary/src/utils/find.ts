@@ -1,6 +1,14 @@
 import { PageManifest } from '$sendary-manifest';
 
-function getRouteScore(route: PageManifest): number {
+export interface RouteMatchTarget {
+  path: string;
+  regexp: RegExp;
+  params: string[];
+  catchAllParams?: string[];
+  optionalCatchAllParams?: string[];
+}
+
+export function getRouteScore(route: RouteMatchTarget): number {
   const path = route.path.replace(/\.[^/.]+$/, '').replace(/\/index$/, '');
   const segments = path.split('/').filter((s) => s && !/^\([^)]+\)$/.test(s));
 
@@ -23,6 +31,27 @@ function getRouteScore(route: PageManifest): number {
   score -= optionalCount * 5000 + catchAllCount * 2000 + route.params.length * 50;
 
   return score;
+}
+
+export function findMatchingRoute<T extends RouteMatchTarget>(
+  url: string,
+  routes: T[],
+): T | null {
+  let decoded = url;
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {
+    // Keep original url if percent-encoding is malformed
+  }
+
+  const sorted = [...routes].sort((a, b) => getRouteScore(b) - getRouteScore(a));
+  for (const route of sorted) {
+    if (route.regexp.test(decoded)) {
+      return route;
+    }
+  }
+
+  return null;
 }
 
 export const findPage = (url: string, manifest: PageManifest[]): PageManifest | null => {

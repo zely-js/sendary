@@ -1,7 +1,12 @@
 import { dirname, isAbsolute, join, parse, relative } from 'node:path';
-import { CompileTarget, RenderMode, compilePageBatch } from '~/compiler';
+import {
+  CompileTarget,
+  RenderMode,
+  compileApiRouteBatch,
+  compilePageBatch,
+} from '~/compiler';
 import { CompileOptions } from '~/config/types';
-import { scanPageFiles } from '~/utils/fs';
+import { scanApiFiles, scanPageFiles } from '~/utils/fs';
 import { prettyURL } from '~/utils/url';
 
 export type CompiledRouteEntry = {
@@ -9,6 +14,12 @@ export type CompiledRouteEntry = {
   client: string;
   renderMode?: RenderMode;
   source?: string;
+  dependencies?: string[];
+};
+
+export type CompiledApiRouteEntry = {
+  server: string;
+  source: string;
   dependencies?: string[];
 };
 
@@ -52,6 +63,40 @@ export async function compilePages(
     }
 
     output[name] = { ...compiledPages[page], source: page };
+  }
+
+  return output;
+}
+
+/**
+ * Compiles every API route under `<cwd>/pages/api` into Node ESM modules.
+ */
+export async function compileApiRoutes(
+  compileOptions?: CompileOptions,
+): Promise<Record<string, CompiledApiRouteEntry>> {
+  const pagesDirOption = compileOptions?.pagesDir ?? 'pages';
+  const baseDir = isAbsolute(pagesDirOption)
+    ? pagesDirOption
+    : join(process.cwd(), pagesDirOption);
+  const apiFiles = scanApiFiles(baseDir, {
+    extensions: compileOptions?.extensions,
+    ignore: compileOptions?.ignore,
+  });
+  const output: Record<string, CompiledApiRouteEntry> = {};
+
+  if (apiFiles.length === 0) {
+    return output;
+  }
+
+  const compiled = await compileApiRouteBatch(apiFiles, compileOptions);
+
+  for (const file of apiFiles) {
+    const rel = relative(baseDir, file).replace(/\\/g, '/');
+    const name = prettyURL(rel);
+    output[name] = {
+      ...compiled[file],
+      source: file,
+    };
   }
 
   return output;

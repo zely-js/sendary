@@ -11,18 +11,25 @@ import { BaseConfig } from '~/config/types';
 import { initialize, writePagesModule } from '~/core';
 import { invalidateIndexHtmlCache } from '~/core/index.html';
 import { writeRoutesDts } from '~/core/routes-dts';
-import { compilePages, CompiledRouteEntry } from '~/core/routing';
-import { compilePageBatch } from '~/compiler';
+import {
+  compileApiRoutes,
+  CompiledApiRouteEntry,
+  compilePages,
+  CompiledRouteEntry,
+} from '~/core/routing';
+import { compileApiRouteBatch, compilePageBatch } from '~/compiler';
 import { matchUrlToRoute } from '~/utils/params';
 import {
   PAGE_SERVER_SIDE_DATA_FUNCTION,
   PAGE_STATIC_DATA_FUNCTION,
   PAGE_STATIC_PARAMS_FUNCTION,
 } from '~/compiler/constants';
-import { scanDirectory } from '~/utils/fs';
+import { isApiFile, scanDirectory } from '~/utils/fs';
 import { encodeJSON, normalizeRouteKey } from '~/utils/url';
 import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
-import { findPage as findPageDev } from '~/utils/find';
+import { findMatchingRoute, findPage as findPageDev } from '~/utils/find';
+import { ApiRouteManifest, dispatchApiRoute, extractApiHandlers } from '~/ssr/handler';
+import { nodeRequestToFetchRequest, writeFetchResponseToNode } from '~/ssr/adapters';
 
 import { sendaryBuild, SharedBuildState } from './build';
 import { sendaryImagePlugin } from './image-plugin';
@@ -67,7 +74,10 @@ export function sendary(options?: BaseConfig): Plugin[] {
   const _manifest_object: PageManifest[] = [];
 
   let _pages: Record<string, CompiledRouteEntry>;
+  let _apiRoutes: Record<string, CompiledApiRouteEntry> = {};
+  let _apiManifest: Array<ApiRouteManifest & { buildServerPath: string }> = [];
   const depToRouteKeys = new Map<string, Set<string>>();
+  const apiDepToRouteKeys = new Map<string, Set<string>>();
 
   function rebuildDepIndex(pagesMap: Record<string, CompiledRouteEntry>) {
     depToRouteKeys.clear();
@@ -85,6 +95,45 @@ export function sendary(options?: BaseConfig): Plugin[] {
         set.add(routeKey);
       }
     }
+  }
+
+  function rebuildApiIndex(apiMap: Record<string, CompiledApiRouteEntry>) {
+    apiDepToRouteKeys.clear();
+    _apiManifest = [];
+    for (const [routeKey, apiRoute] of Object.entries(apiMap || {})) {
+      if (!apiRoute) continue;
+      const converted = convertToRegex(routeKey);
+      _apiManifest.push({
+        path: routeKey,
+        regexp: converted.regex,
+        params: converted.params,
+        catchAllParams: converted.catchAllParams ?? [],
+        optionalCatchAllParams: converted.optionalCatchAllParams ?? [],
+        buildServerPath: apiRoute.server,
+      });
+
+      const deps = new Set<string>(apiRoute.dependencies ?? []);
+      if (apiRoute.source) deps.add(apiRoute.source);
+      for (const dep of deps) {
+        const key = normalizePath(dep);
+        let set = apiDepToRouteKeys.get(key);
+        if (!set) {
+          set = new Set();
+          apiDepToRouteKeys.set(key, set);
+        }
+        set.add(routeKey);
+      }
+    }
+  }
+
+  function stripDevBase(pathname: string, base?: string): string {
+    if (!base || base === '/' || base === './') return pathname;
+    const cleaned = base.replace(/^\/+|\/+$/g, '');
+    if (!cleaned) return pathname;
+    const prefix = `/${cleaned}`;
+    if (pathname === prefix || pathname === `${prefix}/`) return '/';
+    if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length);
+    return pathname;
   }
   let _manifest: string | null = null;
   let logger: import('vite').Logger;
@@ -218,6 +267,52 @@ export function sendary(options?: BaseConfig): Plugin[] {
         const pagesDirectory = getPagesDirPath();
         const normalizedPagesDir = normalizePath(pagesDirectory);
         const isInsidePages = targetNormalized.startsWith(`${normalizedPagesDir}/`);
+        const isInsideApi = targetNormalized.startsWith(`${normalizedPagesDir}/api/`);
+
+        const affectedApiRouteKeys = apiDepToRouteKeys.get(targetNormalized);
+        if (isInsideApi || (affectedApiRouteKeys && affectedApiRouteKeys.size > 0)) {
+          try {
+            if (
+              isInsideApi &&
+              (!affectedApiRouteKeys || affectedApiRouteKeys.size === 0)
+            ) {
+              _apiRoutes = await compileApiRoutes(getCompileOptions());
+              rebuildApiIndex(_apiRoutes);
+            } else if (affectedApiRouteKeys && affectedApiRouteKeys.size > 0) {
+              const apiFilesToRecompile: Array<{ routeKey: string; source: string }> = [];
+              for (const routeKey of affectedApiRouteKeys) {
+                const apiRoute = _apiRoutes[routeKey];
+                if (apiRoute?.source) {
+                  apiFilesToRecompile.push({ routeKey, source: apiRoute.source });
+                }
+              }
+              if (apiFilesToRecompile.length > 0) {
+                const recompiledApi = await compileApiRouteBatch(
+                  apiFilesToRecompile.map((f) => f.source),
+                  getCompileOptions(),
+                );
+                for (const { routeKey, source } of apiFilesToRecompile) {
+                  if (recompiledApi[source]) {
+                    _apiRoutes[routeKey] = { ...recompiledApi[source], source };
+                  }
+                }
+                rebuildApiIndex(_apiRoutes);
+              }
+            }
+          } catch (err: any) {
+            const errMessage = err instanceof Error ? err.message : String(err);
+            logger?.error?.(`${ansi.red('[sendary]')} ${errMessage}`);
+            return [];
+          }
+
+          if (isInsideApi) {
+            logger?.info?.(
+              `${ansi.gray('[sendary]')} ${ansi.bold(ansi.cyan(relative(process.cwd(), file)))} updated`,
+              {},
+            );
+            return [];
+          }
+        }
 
         const affectedRouteKeys = depToRouteKeys.get(targetNormalized);
 
@@ -404,10 +499,76 @@ export function sendary(options?: BaseConfig): Plugin[] {
         rebuildDepIndex(_pages);
         generateManifest(_pages, true);
 
+        _apiRoutes = await compileApiRoutes(getCompileOptions());
+        rebuildApiIndex(_apiRoutes);
+
         initialize(options?.compileOptions?.outdir, _pages);
 
         const command = env?.command ?? server.config?.command;
         if (command === 'serve') {
+          const refreshApiRoutesIfNeeded = async (changedFile: string) => {
+            const pagesDir = getPagesDirPath();
+            const normalizedChanged = normalizePath(changedFile);
+            const normalizedApiDir = `${normalizePath(pagesDir)}/api/`;
+            if (
+              normalizedChanged.startsWith(normalizedApiDir) ||
+              isApiFile(changedFile, pagesDir, getCompileOptions())
+            ) {
+              try {
+                _apiRoutes = await compileApiRoutes(getCompileOptions());
+                rebuildApiIndex(_apiRoutes);
+              } catch (err: any) {
+                const errMessage = err instanceof Error ? err.message : String(err);
+                logger?.error?.(`${ansi.red('[sendary]')} ${errMessage}`);
+              }
+            }
+          };
+
+          server.watcher?.on?.('add', refreshApiRoutesIfNeeded);
+          server.watcher?.on?.('unlink', refreshApiRoutesIfNeeded);
+
+          server.middlewares.use(async (req, res, next) => {
+            if (_apiManifest.length === 0 || !req.url) {
+              return next();
+            }
+
+            const protocol = (req.socket as any)?.encrypted ? 'https' : 'http';
+            const host = req.headers.host || 'localhost';
+            const requestUrl = new URL(req.url, `${protocol}://${host}`);
+            const pathname = normalizeRouteKey(
+              stripDevBase(requestUrl.pathname, server.config?.base),
+            );
+
+            const matched = findMatchingRoute(pathname, _apiManifest);
+            if (!matched) {
+              return next();
+            }
+
+            try {
+              const moduleUrl = pathToFileURL(matched.buildServerPath).href;
+              const apiModule = await import(`${moduleUrl}?v=${Date.now()}`);
+              const handlers = extractApiHandlers(apiModule);
+              const request = await nodeRequestToFetchRequest(req, requestUrl);
+              const response = await dispatchApiRoute(request, pathname, [
+                { manifest: matched, handlers },
+              ]);
+              if (!response) {
+                return next();
+              }
+              await writeFetchResponseToNode(response, res, request.method);
+            } catch (e) {
+              console.error(e);
+              res.statusCode = 500;
+              res.setHeader('content-type', 'application/json; charset=utf-8');
+              res.end(
+                JSON.stringify({
+                  error: 'Internal Server Error',
+                  detail: e instanceof Error ? e.message : String(e),
+                }),
+              );
+            }
+          });
+
           server.middlewares.use('/.sendary/__page_data', async (req, res) => {
             const url = new URL(req.url, 'http://localhost');
             const page = url.searchParams.get('page') || '/';

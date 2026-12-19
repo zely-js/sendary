@@ -4,7 +4,7 @@ import { extname, join, resolve } from 'node:path';
 import { createServer, Manifest, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 
 import { initialize } from '~/core';
-import { compilePages } from '~/core/routing';
+import { compileApiRoutes, compilePages } from '~/core/routing';
 import { BaseConfig, CompileOptions } from '~/config/types';
 import { scanDirectory } from '~/utils/fs';
 import { normalizePath } from '~/utils/path';
@@ -43,6 +43,7 @@ export function createBuildSummary(
   outDir: string,
   staticManifest: Record<string, string | null>,
   ssrRoutes: string[] = [],
+  apiRoutes: string[] = [],
 ) {
   const sizes = { html: 0, javascript: 0, css: 0, data: 0, other: 0 };
   let files = 0;
@@ -95,6 +96,18 @@ export function createBuildSummary(
           ),
           '',
           ...ssrRoutes.sort().map((route) => `  ${route.padEnd(46)}${ansi.cyan('SSR')}`),
+        ]
+      : []),
+    ...(apiRoutes.length
+      ? [
+          '',
+          ansi.bold(
+            ansi.bgGreen(ansi.white(` API routes (${apiRoutes.length} routes) `)),
+          ),
+          '',
+          ...apiRoutes
+            .sort()
+            .map((route) => `  ${route.padEnd(46)}${ansi.yellow('API')}`),
         ]
       : []),
   ].join('\n');
@@ -276,6 +289,12 @@ export function sendaryBuild(
         },
       );
 
+      const apiRoutes = await compileApiRoutes({
+        ...compilerOptions,
+        sourcemap: false,
+        outdir: compileOutDir,
+      });
+
       const serverBuild = await createServerBuild(
         pages,
         outDir,
@@ -287,6 +306,7 @@ export function sendaryBuild(
           compileOutDir,
           adapter: baseConfig.adapter,
           serverOutDir: baseConfig.serverOutDir,
+          apiRoutes,
         },
       );
 
@@ -303,6 +323,7 @@ export function sendaryBuild(
           outDir,
           routes: renderedRoutes,
           ssrRoutes: serverBuild?.routes ?? [],
+          apiRoutes: serverBuild?.apiRoutes ?? [],
           serverOutDir: serverBuild?.outDir,
           serverEntry: serverBuild?.entryFile,
           serverFile: serverBuild?.serverFile,
@@ -321,7 +342,12 @@ export function sendaryBuild(
 
       if (process.env.BUILD_SUMMARY) {
         console.log(
-          createBuildSummary(outDir, staticManifest, serverBuild?.routes ?? []),
+          createBuildSummary(
+            outDir,
+            staticManifest,
+            serverBuild?.routes ?? [],
+            serverBuild?.apiRoutes ?? [],
+          ),
         );
       }
       console.log();

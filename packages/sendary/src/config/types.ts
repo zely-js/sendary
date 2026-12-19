@@ -8,6 +8,7 @@ export interface CustomServerAdapterContext {
   serverOutDir: string;
   base?: string;
   routes: string[];
+  apiRoutes?: string[];
 }
 
 export interface CustomServerAdapter {
@@ -44,6 +45,7 @@ export interface BuildEndHookContext {
   outDir: string;
   routes: string[];
   ssrRoutes?: string[];
+  apiRoutes?: string[];
   serverOutDir?: string;
   serverEntry?: string;
   serverFile?: string;

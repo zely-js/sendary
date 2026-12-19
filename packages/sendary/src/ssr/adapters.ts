@@ -66,10 +66,105 @@ function resolveStaticFile(staticRoot: string, pathname: string): string | null 
   return null;
 }
 
+function isTextContentType(contentType: string | null): boolean {
+  if (!contentType) return true;
+  const lower = contentType.toLowerCase();
+  return (
+    lower.startsWith('text/') ||
+    lower.includes('json') ||
+    lower.includes('xml') ||
+    lower.includes('javascript') ||
+    lower.includes('ecmascript') ||
+    lower.includes('x-www-form-urlencoded')
+  );
+}
+
+/**
+ * Converts a Node `IncomingMessage` into a Web Fetch `Request`, forwarding headers
+ * and request bodies for non-GET/HEAD requests.
+ */
+export async function nodeRequestToFetchRequest(
+  req: IncomingMessage,
+  url: URL,
+): Promise<Request> {
+  const method = (req.method || 'GET').toUpperCase();
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (Array.isArray(value)) {
+      for (const v of value) headers.append(key, v);
+    } else if (value !== undefined) {
+      headers.set(key, value);
+    }
+  }
+
+  let body: BodyInit | undefined;
+  if (
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    typeof (req as any)[Symbol.asyncIterator] === 'function'
+  ) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk));
+    }
+    if (chunks.length > 0) {
+      body = Buffer.concat(chunks);
+    }
+  }
+
+  return new Request(url.toString(), {
+    method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+  });
+}
+
+/**
+ * Writes a Web Fetch `Response` to a Node `ServerResponse`, preserving multiple
+ * `Set-Cookie` headers and binary payloads.
+ */
+export async function writeFetchResponseToNode(
+  response: Response,
+  res: ServerResponse,
+  method = 'GET',
+): Promise<void> {
+  res.statusCode = response.status;
+
+  const setCookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [];
+
+  response.headers.forEach((value, key) => {
+    if (key.toLowerCase() === 'set-cookie' && setCookies.length > 0) {
+      return;
+    }
+    res.setHeader(key, value);
+  });
+
+  if (setCookies.length > 0) {
+    res.setHeader('set-cookie', setCookies);
+  }
+
+  if (method.toUpperCase() === 'HEAD' || response.body === null) {
+    res.end();
+    return;
+  }
+
+  const contentType = response.headers.get('content-type');
+  if (isTextContentType(contentType)) {
+    const body = await response.text();
+    res.end(body);
+  } else {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    res.end(buffer);
+  }
+}
+
 /**
  * Adapts a Fetch-API Sendary handler to Node's `http.createServer` callback.
  * When `options.staticDir` is provided, pre-rendered SSG files and static assets
- * are served first before falling through to the SSR handler.
+ * are served first before falling through to the SSR/API handler.
  */
 export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOptions) {
   const staticRoot = options?.staticDir ? resolve(options.staticDir) : null;
@@ -102,27 +197,9 @@ export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOp
       }
     }
 
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (Array.isArray(value)) {
-        for (const v of value) headers.append(key, v);
-      } else if (value !== undefined) {
-        headers.set(key, value);
-      }
-    }
-
-    const request = new Request(url.toString(), {
-      method,
-      headers,
-    });
-
+    const request = await nodeRequestToFetchRequest(req, url);
     const response = await handler(request);
-    res.statusCode = response.status;
-    response.headers.forEach((value, key) => {
-      res.setHeader(key, value);
-    });
-    const body = await response.text();
-    res.end(body);
+    await writeFetchResponseToNode(response, res, method);
   };
 }
 
@@ -143,7 +220,12 @@ export function createCloudflareAdapter(handler: FetchHandler) {
 export function createVercelAdapter(handler: FetchHandler) {
   return {
     GET: (request: Request) => handler(request),
+    POST: (request: Request) => handler(request),
+    PUT: (request: Request) => handler(request),
+    PATCH: (request: Request) => handler(request),
+    DELETE: (request: Request) => handler(request),
     HEAD: (request: Request) => handler(request),
+    OPTIONS: (request: Request) => handler(request),
     fetch: (request: Request) => handler(request),
   };
 }

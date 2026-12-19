@@ -13,7 +13,7 @@ import {
 import { assetPlugin, sideEffectPlugin, vmPlugin } from '~/compiler/plugin';
 import { viteAliasPlugin } from '~/compiler/vite-transform';
 import { CompileOptions, ServerAdapterOption } from '~/config/types';
-import { CompiledRouteEntry } from '~/core/routing';
+import { CompiledApiRouteEntry, CompiledRouteEntry } from '~/core/routing';
 import { getUniqueArray } from '~/utils/array';
 import { Spinner } from '~/utils/spinner';
 import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
@@ -27,11 +27,18 @@ export interface ServerBuildResult {
   adapter: string;
   manifestFile: string;
   routes: string[];
+  apiRoutes: string[];
 }
 
 function resolveAdapterOutput(
   adapter: ServerAdapterOption,
-  ctx: { outDir: string; serverOutDir: string; base?: string; routes: string[] },
+  ctx: {
+    outDir: string;
+    serverOutDir: string;
+    base?: string;
+    routes: string[];
+    apiRoutes: string[];
+  },
 ): { name: string; filename: string; content: string } | null {
   if (adapter === 'none') {
     return null;
@@ -47,6 +54,7 @@ function resolveAdapterOutput(
         serverOutDir: ctx.serverOutDir,
         base: ctx.base,
         routes: ctx.routes,
+        apiRoutes: ctx.apiRoutes,
       }),
     };
   }
@@ -72,7 +80,12 @@ import { handler } from './entry.mjs';
 const adapter = createVercelAdapter(handler);
 
 export const GET = adapter.GET;
+export const POST = adapter.POST;
+export const PUT = adapter.PUT;
+export const PATCH = adapter.PATCH;
+export const DELETE = adapter.DELETE;
 export const HEAD = adapter.HEAD;
+export const OPTIONS = adapter.OPTIONS;
 export const fetch = adapter.fetch;
 export default adapter;
 `,
@@ -128,8 +141,9 @@ function toImportPath(fromDir: string, targetFile: string): string {
 }
 
 /**
- * Emits a production SSR server bundle (`<outDir>/server/entry.mjs`) whenever the app
- * contains one or more SSR routes (`getServerSideProps` or `dynamic = true`).
+ * Emits a production server bundle (`<outDir>/server/entry.mjs`) whenever the app
+ * contains one or more SSR routes (`getServerSideProps` or `dynamic = true`)
+ * or API routes (`pages/api/**`).
  * Returns `null` for pure SSG apps so no server artifacts are emitted.
  */
 export async function createServerBuild(
@@ -143,12 +157,15 @@ export async function createServerBuild(
     compileOutDir?: string;
     adapter?: ServerAdapterOption;
     serverOutDir?: string;
+    apiRoutes?: Record<string, CompiledApiRouteEntry>;
   },
 ): Promise<ServerBuildResult | null> {
   const cwd = process.cwd();
   const compileOutDir = options?.compileOutDir ?? join(cwd, '.sendary');
   const allPageKeys = Object.keys(pages);
   const ssrPageKeys: string[] = [];
+  const apiRoutesMap = options?.apiRoutes ?? {};
+  const apiRouteKeys = Object.keys(apiRoutesMap);
 
   for (const pageName of allPageKeys) {
     if (isSpecialRouteKey(pageName)) continue;
@@ -170,13 +187,13 @@ export async function createServerBuild(
     }
   }
 
-  if (ssrPageKeys.length === 0) {
+  if (ssrPageKeys.length === 0 && apiRouteKeys.length === 0) {
     return null;
   }
 
   const startTime = performance.now();
   const spinner = new Spinner();
-  spinner.message = 'Generating SSR server bundle...';
+  spinner.message = 'Generating server bundle...';
   spinner.start();
 
   const intermediateEntry = join(compileOutDir, 'intermediate', 'ssr-entry.ts');
@@ -195,7 +212,9 @@ export async function createServerBuild(
     }
   }
 
-  const imports: string[] = [`import { createRequestHandler } from 'sendary/server';`];
+  const imports: string[] = [
+    `import { createRequestHandler, extractApiHandlers } from 'sendary/server';`,
+  ];
 
   const layoutVarMap = new Map<string, string>();
   let layoutIdx = 0;
@@ -268,6 +287,29 @@ export async function createServerBuild(
   }`);
   }
 
+  const apiRouteEntriesCode: string[] = [];
+  for (let i = 0; i < apiRouteKeys.length; i++) {
+    const apiRoutePath = apiRouteKeys[i];
+    const apiRoute = apiRoutesMap[apiRoutePath];
+    if (!apiRoute?.source) continue;
+
+    const varName = `__sendary_api_${i}`;
+    const importPath = toImportPath(intermediateDir, apiRoute.source);
+    imports.push(`import * as ${varName} from ${JSON.stringify(importPath)};`);
+
+    const converted = convertToRegex(apiRoutePath);
+    apiRouteEntriesCode.push(`  {
+    manifest: {
+      path: ${JSON.stringify(apiRoutePath)},
+      regexp: ${converted.regex.toString()},
+      params: ${JSON.stringify(converted.params)},
+      catchAllParams: ${JSON.stringify(converted.catchAllParams ?? [])},
+      optionalCatchAllParams: ${JSON.stringify(converted.optionalCatchAllParams ?? [])},
+    },
+    handlers: extractApiHandlers(${varName}),
+  }`);
+  }
+
   const rootLayoutExpr = layoutVarMap.has('[layout]')
     ? `${layoutVarMap.get('[layout]')}.default`
     : 'undefined';
@@ -284,9 +326,14 @@ export const routes = [
 ${routeEntriesCode.join(',\n')}
 ];
 
+export const apiRoutes = [
+${apiRouteEntriesCode.join(',\n')}
+];
+
 export function createHandler(overrides = {}) {
   return createRequestHandler({
     routes,
+    apiRoutes,
     template,
     base,
     ...(DefaultLayoutComponent ? { DefaultLayoutComponent } : {}),
@@ -333,6 +380,7 @@ export default handler;
     serverOutDir,
     base: options?.base,
     routes: ssrPageKeys,
+    apiRoutes: apiRouteKeys,
   });
 
   let serverFile: string | undefined;
@@ -354,6 +402,7 @@ export default handler;
         server: adapterOutput?.filename ?? null,
         base: options?.base ?? '/',
         routes: ssrPageKeys,
+        apiRoutes: apiRouteKeys,
       },
       null,
       2,
@@ -361,8 +410,20 @@ export default handler;
     'utf-8',
   );
 
+  const summaryParts: string[] = [];
+  if (ssrPageKeys.length > 0) {
+    summaryParts.push(
+      `${ssrPageKeys.length} SSR route${ssrPageKeys.length === 1 ? '' : 's'}`,
+    );
+  }
+  if (apiRouteKeys.length > 0) {
+    summaryParts.push(
+      `${apiRouteKeys.length} API route${apiRouteKeys.length === 1 ? '' : 's'}`,
+    );
+  }
+
   spinner.stop(
-    `SSR server bundle generated (${ssrPageKeys.length} route${ssrPageKeys.length === 1 ? '' : 's'}). (${((performance.now() - startTime) / 1000).toFixed(2)}s)`,
+    `Server bundle generated (${summaryParts.join(', ')}). (${((performance.now() - startTime) / 1000).toFixed(2)}s)`,
   );
 
   return {
@@ -372,5 +433,6 @@ export default handler;
     adapter: adapterName,
     manifestFile,
     routes: ssrPageKeys,
+    apiRoutes: apiRouteKeys,
   };
 }

@@ -25,6 +25,11 @@ export type CompiledPage = {
   dependencies?: string[];
 };
 
+export type CompiledApiRoute = {
+  server: string;
+  dependencies?: string[];
+};
+
 type PreparedPage = {
   filename: string;
   clientEntry: string;
@@ -223,4 +228,88 @@ export async function compilePage(
 ) {
   const pages = await compilePageBatch([filename], options, ignoreAssets);
   return { outfiles: pages[filename] };
+}
+
+/**
+ * Compiles a batch of API route files (`pages/api/**`) into Node ESM modules.
+ */
+export async function compileApiRouteBatch(
+  filenames: string[],
+  options: CompileOptions = {},
+): Promise<Record<string, CompiledApiRoute>> {
+  if (filenames.length === 0) return {};
+
+  const cwd = process.cwd();
+  const pagesDirOption = options.pagesDir ?? 'pages';
+  const basePagesDir = isAbsolute(pagesDirOption)
+    ? pagesDirOption
+    : join(cwd, pagesDirOption);
+  const outdirectory = options.outdir ?? join(cwd, '.sendary');
+
+  const entries = filenames.map((filename) => {
+    const relativeFilename = relative(basePagesDir, filename);
+    const serverOutfile = join(
+      outdirectory,
+      'server',
+      changeExtension(relativeFilename, '.mjs'),
+    );
+    return { filename, serverOutfile };
+  });
+
+  const result = await build({
+    absWorkingDir: cwd,
+    entryPoints: Object.fromEntries(
+      entries.map((entry) => [
+        relative(outdirectory, changeExtension(entry.serverOutfile, '')).replace(
+          /\\/g,
+          '/',
+        ),
+        entry.filename,
+      ]),
+    ),
+    outdir: outdirectory,
+    outExtension: { '.js': '.mjs' },
+    packages: 'external',
+    sourcemap: options.sourcemap === false ? false : 'inline',
+    format: 'esm',
+    platform: 'node',
+    treeShaking: true,
+    bundle: true,
+    jsx: 'automatic',
+    ignoreAnnotations: true,
+    metafile: true,
+    plugins: [
+      viteAliasPlugin(options.aliases),
+      sideEffectPlugin(options),
+      assetPlugin(undefined, true, options),
+      vmPlugin(),
+    ],
+  });
+
+  const outputs = result.metafile?.outputs ?? {};
+  const outputMap = new Map<string, (typeof outputs)[string]>();
+  for (const [outKey, outMeta] of Object.entries(outputs)) {
+    outputMap.set(normalizePath(resolve(cwd, outKey)), outMeta);
+  }
+
+  const compiled: Record<string, CompiledApiRoute> = {};
+  for (const entry of entries) {
+    const dependencies = new Set<string>();
+    const meta = outputMap.get(normalizePath(entry.serverOutfile));
+    if (meta) {
+      for (const inKey of Object.keys(meta.inputs)) {
+        const resolved = resolve(cwd, inKey);
+        if (!resolved.includes('.sendary')) {
+          dependencies.add(resolved);
+        }
+      }
+    }
+    dependencies.add(resolve(entry.filename));
+    compiled[entry.filename] = {
+      server: entry.serverOutfile,
+      dependencies: Array.from(dependencies),
+    };
+  }
+
+  return compiled;
 }

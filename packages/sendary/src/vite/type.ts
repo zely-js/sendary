@@ -95,6 +95,40 @@ export type InferServerSideProps<T extends (...args: any[]) => any> = Exclude<
   NotFoundResult | RedirectResult
 >;
 
+export const API_HTTP_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+] as const;
+
+export type ApiHttpMethod = (typeof API_HTTP_METHODS)[number];
+
+export interface ApiRouteContext<ParamsType = Record<string, any>> {
+  request: Request;
+  params: ParamsType;
+  pathname: string;
+  query: URLSearchParams;
+  headers: Headers;
+}
+
+export type ApiRouteHandler<ParamsType = Record<string, any>> = (
+  ctx: ApiRouteContext<ParamsType>,
+) => Response | Promise<Response>;
+
+export type ApiRouteHandlers<ParamsType = Record<string, any>> = Partial<
+  Record<ApiHttpMethod, ApiRouteHandler<ParamsType>>
+>;
+
+export function defineApiHandler<ParamsType = Record<string, any>>(
+  fn: ApiRouteHandler<ParamsType>,
+): ApiRouteHandler<ParamsType> {
+  return fn;
+}
+
 export type ServerModule = {
   [PAGE_STATIC_DATA_FUNCTION]: StaticPropsFC;
   [PAGE_STATIC_PARAMS_FUNCTION]: StaticParamsFC;
