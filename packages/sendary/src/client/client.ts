@@ -46,7 +46,10 @@ function App() {
   }
 
   if (pageData?.status === 500) {
-    show(`ERROR: ${pageData.detail}`, true);
+    show(pageData.detail || 'Internal Server Error', true, {
+      title: 'Server Error',
+      stack: pageData.stack,
+    });
     return createError({
       key: location,
       status: 500,
@@ -80,14 +83,38 @@ function App() {
   }, pageElement);
 }
 
-let compilingInterval: ReturnType<typeof setInterval>;
-
 if (import.meta.env.DEV) {
-  let dots = 1;
-  compilingInterval = setInterval(() => {
-    show(`compiling${'.'.repeat(dots)}`);
-    dots = (dots % 3) + 1;
-  }, 250);
+  show('Compiling');
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('error', (event) => {
+      if (event.message?.includes('ResizeObserver loop')) return;
+      show(
+        event.error instanceof Error ? event.error : event.message || 'Unknown error',
+        true,
+        {
+          title: 'Runtime Error',
+        },
+      );
+    });
+
+    window.addEventListener('unhandledrejection', (event) => {
+      const reason = event.reason;
+      show(
+        reason instanceof Error
+          ? reason
+          : String(reason ?? 'Unhandled promise rejection'),
+        true,
+        {
+          title: 'Unhandled Rejection',
+        },
+      );
+    });
+  }
+
+  (import.meta as any).hot?.on('vite:beforeUpdate', () => {
+    hide();
+  });
 }
 
 router
@@ -97,12 +124,16 @@ router
       ErrorBoundary,
       {
         errorComponent: router.error._page,
-        onError(error) {
+        onError(error, info) {
           console.error(error);
           if (import.meta.env.PROD) {
             show(`An internal client error occurred. See the console for details.`, true);
           } else {
-            show(`ERROR: ${error.message}`, true);
+            const stack = [error.stack, info?.componentStack].filter(Boolean).join('\n');
+            show(error, true, {
+              title: error.name || 'Runtime Error',
+              stack: stack || undefined,
+            });
           }
         },
       } as ErrorBoundaryProps,
@@ -115,17 +146,16 @@ router
       const root = ReactDOM.createRoot(document.getElementById('_app'));
       root.render(mainComponent);
 
-      clearInterval(compilingInterval);
       hide();
     }
   })
   .catch((error) => {
-    clearInterval(compilingInterval);
     console.error(error);
-    show(
-      import.meta.env.PROD
-        ? 'An internal client error occurred. See the console for details.'
-        : `ERROR: ${error instanceof Error ? error.message : String(error)}`,
-      true,
-    );
+    if (import.meta.env.PROD) {
+      show('An internal client error occurred. See the console for details.', true);
+    } else {
+      show(error instanceof Error ? error : String(error), true, {
+        title: 'Navigation Error',
+      });
+    }
   });

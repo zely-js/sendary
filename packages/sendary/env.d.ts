@@ -179,10 +179,17 @@ declare module '$sendary-router' {
   export const router: Router;
 }
 
+interface OverlayOptions {
+  title?: string;
+  stack?: string;
+  loading?: boolean;
+}
+
 interface Window {
   __overlay__: {
-    show(text: string, error?: boolean): void;
+    show(text: string | Error, error?: boolean, options?: OverlayOptions): void;
     hide(): void;
     setText(text: string): void;
+    clear?(): void;
   };
 }

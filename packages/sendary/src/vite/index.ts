@@ -527,7 +527,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
               res.end(
                 JSON.stringify({
                   message: 'Internal Server Error',
-                  detail: e.message,
+                  detail: e instanceof Error ? e.message : String(e),
+                  stack: e instanceof Error ? e.stack : undefined,
                   status: 500,
                 }),
               );
