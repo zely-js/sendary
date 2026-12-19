@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createApp, toPackageName } from './index';
+import { createApp, resolveTemplate, runCLI, toPackageName } from './index';
 
 describe('create-sendary (QUAL-02)', () => {
   const originalCwd = process.cwd();
@@ -13,6 +13,7 @@ describe('create-sendary (QUAL-02)', () => {
 
   afterEach(async () => {
     process.chdir(originalCwd);
+    process.exitCode = undefined;
     vi.restoreAllMocks();
     if (tempDir) {
       await rm(tempDir, { recursive: true, force: true });
@@ -23,6 +24,17 @@ describe('create-sendary (QUAL-02)', () => {
     expect(toPackageName('My Cool App!')).toBe('my-cool-app');
     expect(toPackageName('...leading-dots...')).toBe('leading-dots');
     expect(toPackageName('   ')).toBe('sendary-app');
+  });
+
+  it('resolves template options and rejects invalid or conflicting values', () => {
+    expect(resolveTemplate()).toBe('ssg');
+    expect(resolveTemplate('ssg')).toBe('ssg');
+    expect(resolveTemplate('ssr')).toBe('ssr');
+    expect(resolveTemplate('SSR')).toBe('ssr');
+    expect(resolveTemplate(undefined, true)).toBe('ssr');
+    expect(() => resolveTemplate('unknown')).toThrow(/Unknown template/);
+    expect(() => resolveTemplate(true)).toThrow(/Missing value/);
+    expect(() => resolveTemplate('ssg', true)).toThrow(/Conflicting options/);
   });
 
   it('scaffolds starter template, renames gitignore, and updates package.json name', async () => {
@@ -39,6 +51,40 @@ describe('create-sendary (QUAL-02)', () => {
 
     const pkg = JSON.parse(readFileSync(join(target, 'package.json'), 'utf-8'));
     expect(pkg.name).toBe('my-blog');
+  });
+
+  it('scaffolds the hybrid SSR template with SSR pages and start script', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    tempDir = await mkdtemp(join(tmpdir(), 'create-sendary-ssr-'));
+    process.chdir(tempDir);
+
+    createApp('My SSR App', false, 'ssr');
+
+    const target = join(tempDir, 'My SSR App');
+    expect(existsSync(join(target, '.gitignore'))).toBe(true);
+    expect(existsSync(join(target, 'gitignore'))).toBe(false);
+    expect(existsSync(join(target, 'pages', 'index.tsx'))).toBe(true);
+    expect(existsSync(join(target, 'pages', 'live.tsx'))).toBe(true);
+    expect(existsSync(join(target, 'pages', 'users', '[id].tsx'))).toBe(true);
+
+    const pkg = JSON.parse(readFileSync(join(target, 'package.json'), 'utf-8'));
+    expect(pkg.name).toBe('my-ssr-app');
+    expect(pkg.type).toBe('module');
+    expect(pkg.scripts.start).toBe('node dist/server/server.mjs');
+  });
+
+  it('supports --template ssr and --ssr via CLI', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    tempDir = await mkdtemp(join(tmpdir(), 'create-sendary-cli-'));
+    process.chdir(tempDir);
+
+    runCLI(['app-via-flag', '--template', 'ssr']);
+    expect(existsSync(join(tempDir, 'app-via-flag', 'pages', 'live.tsx'))).toBe(true);
+
+    runCLI(['--ssr', 'app-via-shorthand']);
+    expect(existsSync(join(tempDir, 'app-via-shorthand', 'pages', 'live.tsx'))).toBe(
+      true,
+    );
   });
 
   it('rejects non-empty target directory unless force is true', async () => {

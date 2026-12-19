@@ -16,12 +16,50 @@ import animaux from 'animaux';
 
 import { version } from '../package.json';
 
+export type TemplateName = 'ssg' | 'ssr';
+
 const defaultDirectory = 'sendary-app';
-const templateDirectory = join(__dirname, '..', 'template');
+const templateDirectories: Record<TemplateName, string> = {
+  ssg: join(__dirname, '..', 'template'),
+  ssr: join(__dirname, '..', 'template-ssr'),
+};
 
 interface CLIOptions {
   __?: string[];
   force?: boolean | string;
+  template?: string | boolean;
+  ssr?: boolean | string;
+}
+
+export function resolveTemplate(
+  template?: string | boolean,
+  ssr?: boolean,
+): TemplateName {
+  if (ssr) {
+    if (typeof template === 'string' && template.trim() && template !== 'ssr') {
+      throw new Error(
+        `Conflicting options: --ssr cannot be combined with --template ${template}.`,
+      );
+    }
+    return 'ssr';
+  }
+
+  if (template === undefined || template === false || template === '') {
+    return 'ssg';
+  }
+
+  if (template === true) {
+    throw new Error('Missing value for --template. Available templates: ssg, ssr');
+  }
+
+  const normalized = template.trim().toLowerCase();
+  if (normalized === 'ssg' || normalized === 'ssr') {
+    return normalized;
+  }
+
+  throw new Error(
+    `Unknown template: "${template}". Available templates: ${Object.keys(templateDirectories).join(', ')}`,
+  );
 }
 
 export function runCLI(argv = process.argv.slice(2)) {
@@ -33,22 +71,31 @@ export function runCLI(argv = process.argv.slice(2)) {
 
   const app = createProgram({ name: 'create-sendary' })
     .version(version)
-    .option('--force', 'Create the app even if the target directory is not empty');
+    .option('--force', 'Create the app even if the target directory is not empty')
+    .option('--template, -t', 'Template to use (ssg or ssr)')
+    .option('--ssr', 'Use the hybrid SSG + SSR template');
 
   app.action(({ options }) => {
-    const { __: positional = [], force } = options as CLIOptions;
+    const { __: positional = [], force, template, ssr } = options as CLIOptions;
 
     let directory = positional[0];
     let overwrite = force === true;
+    let useSsr = ssr === true;
 
-    // `animaux` treats the token after `--force` as its value.
+    // `animaux` treats the token after boolean flags like `--force` or `--ssr` as their value.
     if (typeof force === 'string' && force !== 'true' && force !== 'false') {
       directory ??= force;
       overwrite = true;
     }
 
+    if (typeof ssr === 'string' && ssr !== 'true' && ssr !== 'false') {
+      directory ??= ssr;
+      useSsr = true;
+    }
+
     try {
-      createApp(directory ?? defaultDirectory, overwrite);
+      const selectedTemplate = resolveTemplate(template, useSsr);
+      createApp(directory ?? defaultDirectory, overwrite, selectedTemplate);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 
@@ -67,13 +114,18 @@ if (!process.env.VITEST) {
 /**
  * Copies the starter template to a new directory and sets the package name.
  */
-export function createApp(directory: string, force: boolean) {
+export function createApp(
+  directory: string,
+  force: boolean,
+  template: TemplateName = 'ssg',
+) {
   const target = resolve(process.cwd(), directory);
   const name = toPackageName(basename(target));
   const displayDirectory = relative(process.cwd(), target) || '.';
+  const templateDirectory = templateDirectories[template];
 
-  if (!existsSync(templateDirectory)) {
-    throw new Error(`Template directory not found: ${templateDirectory}`);
+  if (!templateDirectory || !existsSync(templateDirectory)) {
+    throw new Error(`Template directory not found: ${templateDirectory ?? template}`);
   }
 
   if (existsSync(target)) {
@@ -111,7 +163,7 @@ export function createApp(directory: string, force: boolean) {
   const install = `${manager} install`;
   const dev = manager === 'yarn' ? 'yarn dev' : `${manager} run dev`;
 
-  console.log(`\nCreated ${name} in ${displayDirectory}\n`);
+  console.log(`\nCreated ${name} (${template}) in ${displayDirectory}\n`);
   console.log('Next steps:');
   console.log(`  cd "${displayDirectory}"`);
   console.log(`  ${install}`);
