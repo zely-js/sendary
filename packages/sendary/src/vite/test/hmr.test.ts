@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
+import { createServer } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getIndexHtml, invalidateIndexHtmlCache } from '~/core/index.html';
 import { sendary } from '../index';
@@ -288,4 +289,172 @@ describe('sendary dev HMR', () => {
 
     expect(getIndexHtml()).toContain('<title>V2</title>');
   });
+
+  it('writes manifest.js and invalidates manifest modules when handleHotUpdate detects a new route', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sendary-hmr-new-route-'));
+    const pagesDirectory = join(directory, 'pages');
+    const outdir = join(directory, '.sendary');
+
+    await mkdir(pagesDirectory, { recursive: true });
+    await writeFile(
+      join(pagesDirectory, 'index.tsx'),
+      'export default () => <div>Home</div>;',
+    );
+
+    process.chdir(directory);
+
+    const [sendaryPlugin] = sendary({ compileOptions: { outdir } });
+    const wsSend = vi.fn();
+    const invalidateModule = vi.fn();
+
+    const manifestJsPath = join(outdir, 'manifest.js').replace(/\\/g, '/');
+    const mockVirtualManifest = {
+      id: '\0$sendary-manifest',
+      file: null,
+      url: '/@id/__x00__$sendary-manifest',
+    };
+    const mockPagesManifest = {
+      id: manifestJsPath,
+      file: manifestJsPath,
+      url: '/.sendary/manifest.js',
+    };
+
+    const server: any = {
+      ws: { send: wsSend },
+      moduleGraph: {
+        getModuleById: vi.fn((id) =>
+          id === mockVirtualManifest.id ? mockVirtualManifest : null,
+        ),
+        getModuleByUrl: vi.fn(async () => null),
+        getModulesByFile: vi.fn((file) =>
+          file.replace(/\\/g, '/') === manifestJsPath
+            ? new Set([mockPagesManifest])
+            : null,
+        ),
+        invalidateModule,
+        urlToModuleMap: new Map([[mockPagesManifest.url, mockPagesManifest]]),
+        idToModuleMap: new Map([[mockPagesManifest.id, mockPagesManifest]]),
+      },
+    };
+
+    const plugin = sendaryPlugin as any;
+    plugin.configResolved?.({ logger: { info: vi.fn(), error: vi.fn() } });
+    await plugin.buildStart?.();
+    await plugin.load?.('\0$sendary-manifest');
+
+    const aboutFile = join(pagesDirectory, 'about.tsx');
+    await writeFile(aboutFile, 'export default () => <div>About</div>;');
+
+    const result = await plugin.handleHotUpdate.call({} as any, {
+      server,
+      file: aboutFile,
+    });
+
+    expect(result).toEqual([]);
+    expect(invalidateModule).toHaveBeenCalledWith(mockVirtualManifest);
+    expect(invalidateModule).toHaveBeenCalledWith(mockPagesManifest);
+    expect(wsSend).toHaveBeenCalledWith({ type: 'full-reload' });
+
+    const manifestJs = await readFile(join(outdir, 'manifest.js'), 'utf-8');
+    expect(manifestJs).toContain('"/about.tsx"');
+  });
+
+  it('immediately reflects added and removed page routes in a Vite dev server', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sendary-dev-add-route-'));
+    const pagesDirectory = join(directory, 'pages');
+
+    await mkdir(pagesDirectory, { recursive: true });
+    await writeFile(
+      join(pagesDirectory, 'index.tsx'),
+      'export default function Home() { return null; }',
+    );
+
+    process.chdir(directory);
+
+    const server = await createServer({
+      configFile: false,
+      root: directory,
+      logLevel: 'silent',
+      server: { middlewareMode: true, watch: null },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [...sendary()],
+    });
+
+    const wsSendSpy = vi.spyOn(server.ws, 'send');
+
+    const invokePageData = (page: string) =>
+      new Promise<any>((resolve) => {
+        const url = `/.sendary/__page_data?page=${encodeURIComponent(page)}`;
+        const req: any = {
+          url,
+          originalUrl: url,
+          method: 'GET',
+          headers: { host: 'localhost' },
+        };
+        const res: any = {
+          statusCode: 200,
+          setHeader: () => {},
+          getHeader: () => undefined,
+          end: (body?: string) => resolve(JSON.parse(body ?? '{}')),
+        };
+        server.middlewares(req, res, () => resolve({}));
+      });
+
+    const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 5000) => {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        if (await predicate()) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error('Timed out waiting for dev server route update');
+    };
+
+    try {
+      // Prime Vite moduleGraph cache for both $sendary-manifest and $sendary-pages
+      const initialManifest = await server.transformRequest('$sendary-manifest');
+      const initialPages = await server.transformRequest('/.sendary/manifest.js');
+      expect(initialManifest?.code).not.toContain('"/about.tsx"');
+      expect(initialPages?.code).not.toContain('"/about.tsx"');
+      expect((await invokePageData('/about')).status).toBe(404);
+
+      // Add a new route file and emit watcher 'add' event
+      const aboutFile = join(pagesDirectory, 'about.tsx');
+      await writeFile(
+        aboutFile,
+        [
+          'export async function getStaticProps() {',
+          '  return { title: "About Us" };',
+          '}',
+          'export default function About() { return null; }',
+        ].join('\n'),
+      );
+      server.watcher.emit('add', aboutFile);
+
+      await waitFor(async () => {
+        const res = await invokePageData('/about');
+        return res.status === 200 && res.props?.title === 'About Us';
+      });
+
+      const updatedManifest = await server.transformRequest('$sendary-manifest');
+      const updatedPages = await server.transformRequest('/.sendary/manifest.js');
+      expect(updatedManifest?.code).toContain('"/about.tsx"');
+      expect(updatedPages?.code).toContain('"/about.tsx"');
+      expect(wsSendSpy).toHaveBeenCalledWith({ type: 'full-reload' });
+
+      // Remove the route file and emit watcher 'unlink' event
+      wsSendSpy.mockClear();
+      await unlink(aboutFile);
+      server.watcher.emit('unlink', aboutFile);
+
+      await waitFor(async () => (await invokePageData('/about')).status === 404);
+
+      const removedManifest = await server.transformRequest('$sendary-manifest');
+      const removedPages = await server.transformRequest('/.sendary/manifest.js');
+      expect(removedManifest?.code).not.toContain('"/about.tsx"');
+      expect(removedPages?.code).not.toContain('"/about.tsx"');
+      expect(wsSendSpy).toHaveBeenCalledWith({ type: 'full-reload' });
+    } finally {
+      await server.close();
+    }
+  }, 30000);
 });

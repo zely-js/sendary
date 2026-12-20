@@ -24,7 +24,7 @@ import {
   PAGE_STATIC_DATA_FUNCTION,
   PAGE_STATIC_PARAMS_FUNCTION,
 } from '~/compiler/constants';
-import { isApiFile, scanDirectory } from '~/utils/fs';
+import { isApiFile, isPageFile, scanDirectory } from '~/utils/fs';
 import { encodeJSON, normalizeRouteKey } from '~/utils/url';
 import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { findMatchingRoute, findPage as findPageDev } from '~/utils/find';
@@ -140,6 +140,54 @@ export function sendary(options?: BaseConfig): Plugin[] {
   let env: ConfigEnv;
   let distInitialized = false;
   let resolvedAliases: NormalizedAlias[] = [];
+  let pageRefreshChain: Promise<void> = Promise.resolve();
+
+  const findModulesByFile = (
+    server: import('vite').ViteDevServer,
+    targetCompiledFile: string,
+  ) => {
+    const matched = new Set<import('vite').ModuleNode>();
+    const target = normalizePath(targetCompiledFile);
+
+    for (const mod of server.moduleGraph?.urlToModuleMap?.values?.() ?? []) {
+      if (mod.file && normalizePath(mod.file) === target) {
+        matched.add(mod);
+      }
+    }
+
+    for (const mod of server.moduleGraph?.idToModuleMap?.values?.() ?? []) {
+      if (mod.file && normalizePath(mod.file) === target) {
+        matched.add(mod);
+      }
+    }
+
+    const byFile = server.moduleGraph?.getModulesByFile?.(targetCompiledFile);
+    if (byFile) {
+      for (const mod of byFile) {
+        matched.add(mod);
+      }
+    }
+
+    return Array.from(matched);
+  };
+
+  const invalidateManifestModules = async (server: import('vite').ViteDevServer) => {
+    const manifestMod = server.moduleGraph?.getModuleById?.(resolvedManifestModuleId);
+    if (manifestMod) {
+      server.moduleGraph?.invalidateModule?.(manifestMod);
+    }
+
+    const pagesModules = new Set<import('vite').ModuleNode>(
+      findModulesByFile(server, join(dist, 'manifest.js')),
+    );
+    const pagesModByUrl = await server.moduleGraph?.getModuleByUrl?.('$sendary-pages');
+    if (pagesModByUrl) {
+      pagesModules.add(pagesModByUrl);
+    }
+    for (const mod of pagesModules) {
+      server.moduleGraph?.invalidateModule?.(mod);
+    }
+  };
 
   const getPagesDirPath = () => {
     const dir = options?.pagesDir ?? options?.compileOptions?.pagesDir ?? 'pages';
@@ -255,6 +303,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
       async handleHotUpdate({ server, file }) {
         if (file.includes('.sendary')) return [];
 
+        await pageRefreshChain;
+
         const targetNormalized = normalizePath(file);
         const indexHtmlPath = normalizePath(join(process.cwd(), 'index.html'));
         if (targetNormalized === indexHtmlPath) {
@@ -368,12 +418,13 @@ export function sendary(options?: BaseConfig): Plugin[] {
         const beforeManifest = `${_manifest}`;
         const afterManifest = generateManifest(_pages, true);
 
+        writePagesModule(dist, _pages);
+
         if (beforeManifest !== afterManifest) {
+          await invalidateManifestModules(server);
           server.ws.send({ type: 'full-reload' });
           return [];
         }
-
-        writePagesModule(dist, _pages);
 
         const invalidateAndUpdate = (modid: any, isVirtual = true) => {
           if (!modid) return;
@@ -437,27 +488,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
           }
         }
 
-        const findModulesByFile = (targetCompiledFile: string) => {
-          const matched = new Set<import('vite').ModuleNode>();
-          const target = normalizePath(targetCompiledFile);
-
-          for (const mod of server.moduleGraph.urlToModuleMap.values()) {
-            if (mod.file && normalizePath(mod.file) === target) {
-              matched.add(mod);
-            }
-          }
-
-          for (const mod of server.moduleGraph.idToModuleMap.values()) {
-            if (mod.file && normalizePath(mod.file) === target) {
-              matched.add(mod);
-            }
-          }
-
-          return Array.from(matched);
-        };
-
         for (const page of affectedPages) {
-          const modules = findModulesByFile(page.client);
+          const modules = findModulesByFile(server, page.client);
           for (const mod of modules) {
             invalidateAndUpdate(mod.id, false); // HMR update
           }
@@ -524,8 +556,81 @@ export function sendary(options?: BaseConfig): Plugin[] {
             }
           };
 
-          server.watcher?.on?.('add', refreshApiRoutesIfNeeded);
-          server.watcher?.on?.('unlink', refreshApiRoutesIfNeeded);
+          const refreshPageRoutesIfNeeded = (
+            changedFile: string,
+            event: 'add' | 'unlink' | 'unlinkDir',
+          ) => {
+            const pagesDir = getPagesDirPath();
+            const normalizedChanged = normalizePath(changedFile);
+            const normalizedPagesDir = normalizePath(pagesDir);
+
+            if (
+              !normalizedChanged.startsWith(`${normalizedPagesDir}/`) ||
+              normalizedChanged.startsWith(`${normalizedPagesDir}/api/`)
+            ) {
+              return;
+            }
+
+            const shouldRefresh =
+              event === 'unlinkDir'
+                ? Object.values(_pages || {}).some(
+                    (page) =>
+                      page?.source &&
+                      normalizePath(page.source).startsWith(`${normalizedChanged}/`),
+                  )
+                : isPageFile(changedFile, pagesDir, getCompileOptions()) ||
+                  (event === 'unlink' &&
+                    Object.values(_pages || {}).some(
+                      (page) => page?.source && isSamePath(page.source, changedFile),
+                    ));
+
+            if (!shouldRefresh) return;
+
+            pageRefreshChain = pageRefreshChain
+              .then(async () => {
+                const beforeManifest = `${_manifest}`;
+                _pages = await compilePages(getCompileOptions());
+                rebuildDepIndex(_pages);
+                const afterManifest = generateManifest(_pages, true);
+                writePagesModule(dist, _pages);
+                await invalidateManifestModules(server);
+
+                const action = event === 'add' ? 'added' : 'removed';
+                logger?.info?.(
+                  `${ansi.gray('[sendary]')} ${ansi.bold(ansi.cyan(relative(process.cwd(), changedFile)))} ${action}`,
+                  {},
+                );
+
+                if (beforeManifest !== afterManifest) {
+                  server.ws?.send?.({ type: 'full-reload' });
+                }
+              })
+              .catch((err: any) => {
+                const errMessage = err instanceof Error ? err.message : String(err);
+                logger?.error?.(`${ansi.red('[sendary]')} ${errMessage}`);
+                server.ws?.send?.({
+                  type: 'error',
+                  err: {
+                    message: errMessage,
+                    stack: err instanceof Error ? (err.stack ?? '') : '',
+                    id: changedFile,
+                    plugin: 'sendary',
+                  },
+                });
+              });
+          };
+
+          server.watcher?.on?.('add', (file: string) => {
+            void refreshApiRoutesIfNeeded(file);
+            refreshPageRoutesIfNeeded(file, 'add');
+          });
+          server.watcher?.on?.('unlink', (file: string) => {
+            void refreshApiRoutesIfNeeded(file);
+            refreshPageRoutesIfNeeded(file, 'unlink');
+          });
+          server.watcher?.on?.('unlinkDir', (dir: string) => {
+            refreshPageRoutesIfNeeded(dir, 'unlinkDir');
+          });
 
           server.middlewares.use(async (req, res, next) => {
             if (_apiManifest.length === 0 || !req.url) {
