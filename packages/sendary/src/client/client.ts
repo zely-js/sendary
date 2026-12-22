@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import ReactDOM from 'react-dom/client';
 
+import * as sendaryManifest from '$sendary-manifest';
 import { router, usePathname, useSearchQuery } from '$sendary-router';
 import { matchUrlToRoute } from '~/utils/params';
 import { normalizeRouteKey } from '~/utils/url';
@@ -126,8 +127,21 @@ if (import.meta.env.DEV) {
   });
 }
 
+function scheduleIdlePreload() {
+  if (typeof window === 'undefined') return;
+  if (sendaryManifest.PRELOAD_STRATEGY !== 'idle') return;
+  const run = () => {
+    router.preloadAllPages?.();
+  };
+  if (typeof (window as any).requestIdleCallback === 'function') {
+    (window as any).requestIdleCallback(run);
+  } else {
+    window.setTimeout(run, 1);
+  }
+}
+
 router
-  .goto(window.location.href)
+  .goto(window.location.href, { isInitialNavigation: true })
   .then(() => {
     const mainComponent = React.createElement(
       ErrorBoundary,
@@ -157,6 +171,8 @@ router
 
       hide();
     }
+
+    scheduleIdlePreload();
   })
   .catch((error) => {
     console.error(error);

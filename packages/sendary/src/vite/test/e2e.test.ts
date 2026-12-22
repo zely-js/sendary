@@ -662,16 +662,38 @@ export default function Home({ props }: any) {
     expect(workerRes.status).toBe(200);
     expect(await workerRes.text()).toContain('Adapter:');
 
-    // Vercel adapter
+    // Vercel adapter + serverHeaders + no conflicting dist/index.html when / is SSR
     await build({
       configFile: false,
       root: fixtureDir,
       logLevel: 'silent',
-      plugins: [react(), ...sendary({ adapter: 'vercel' })],
+      plugins: [
+        react(),
+        ...sendary({
+          adapter: 'vercel',
+          serverOutDir: join(outDir, 'server-vercel'),
+          serverHeaders: {
+            'Cache-Control': 'private, no-store',
+            Vary: 'Cookie',
+          },
+        }),
+      ],
     });
-    const vercelPath = join(outDir, 'server', 'vercel.mjs');
+    const vercelPath = join(outDir, 'server-vercel', 'vercel.mjs');
     expect(existsSync(vercelPath)).toBe(true);
     expect(readFileSync(vercelPath, 'utf-8')).toContain('createVercelAdapter');
+    expect(existsSync(join(outDir, 'index.html'))).toBe(false);
+    const vercelManifest = JSON.parse(
+      readFileSync(join(outDir, 'server-vercel', 'manifest.json'), 'utf-8'),
+    );
+    expect(vercelManifest.rewrites).toEqual([
+      { source: '/_sendary/data', destination: '/api/ssr' },
+      { source: '/', destination: '/api/ssr' },
+    ]);
+    const vercelMod = await import(`${pathToFileURL(vercelPath).href}?v=vc`);
+    const vercelRes = await vercelMod.GET(new Request('http://localhost/'));
+    expect(vercelRes.headers.get('cache-control')).toBe('private, no-store');
+    expect(vercelRes.headers.get('vary')).toBe('Cookie');
 
     // Netlify adapter
     await build({
@@ -729,5 +751,80 @@ export default function Home({ props }: any) {
     const customPath = join(outDir, 'server', 'custom.mjs');
     expect(existsSync(customPath)).toBe(true);
     expect(readFileSync(customPath, 'utf-8')).toContain('export const routeCount = 1;');
+  }, 30000);
+
+  it('injects .env.local variables into process.env during dev getServerSideProps execution', async () => {
+    fixtureDir = await mkdtemp(join(originalCwd, '.sendary-e2e-dev-env-'));
+    await mkdir(join(fixtureDir, 'pages'), { recursive: true });
+    await writeFile(
+      join(fixtureDir, 'package.json'),
+      JSON.stringify({ name: 'sendary-dev-env-fixture', private: true, type: 'module' }),
+    );
+    await writeFile(join(fixtureDir, 'yarn.lock'), '');
+    await writeFile(
+      join(fixtureDir, '.env.local'),
+      'SENDARY_TEST_SECRET=from-dotenv-local\n',
+    );
+    await writeFile(
+      join(fixtureDir, 'index.html'),
+      `<!DOCTYPE html><html><head></head><body>%body%</body></html>`,
+    );
+    await writeFile(
+      join(fixtureDir, 'pages', 'index.tsx'),
+      `export function getServerSideProps({ isDataRequest }: any) {
+  return { secret: process.env.SENDARY_TEST_SECRET ?? null, isDataRequest };
+}
+export default function Home({ props }: any) {
+  return <main>{props.secret}</main>;
+}`,
+    );
+
+    process.chdir(fixtureDir);
+    delete process.env.SENDARY_TEST_SECRET;
+
+    const devServer = await createServer({
+      configFile: false,
+      root: fixtureDir,
+      logLevel: 'silent',
+      server: { middlewareMode: true, hmr: false, watch: null },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [react(), ...sendary()],
+    });
+    try {
+      const reqUrl = '/.sendary/__page_data?page=%2F';
+      const responsePayload = await new Promise<string>((resolve, reject) => {
+        const req: any = {
+          url: reqUrl,
+          originalUrl: reqUrl,
+          method: 'GET',
+          headers: { host: 'localhost:5173' },
+          socket: {},
+        };
+        let body = '';
+        const res: any = {
+          statusCode: 200,
+          setHeader() {},
+          getHeader() {
+            return undefined;
+          },
+          end(chunk?: string) {
+            body += chunk ?? '';
+            resolve(body);
+          },
+        };
+        devServer.middlewares(req, res, (err: any) => {
+          if (err) reject(err);
+          else resolve('');
+        });
+      });
+
+      expect(JSON.parse(responsePayload)).toEqual({
+        props: { secret: 'from-dotenv-local', isDataRequest: true },
+        status: 200,
+      });
+    } finally {
+      await devServer.close();
+      delete process.env.SENDARY_TEST_SECRET;
+    }
   }, 30000);
 });

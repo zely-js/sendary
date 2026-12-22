@@ -306,9 +306,17 @@ export function sendaryBuild(
           compileOutDir,
           adapter: baseConfig.adapter,
           serverOutDir: baseConfig.serverOutDir,
+          serverHeaders: baseConfig.serverHeaders,
           apiRoutes,
         },
       );
+
+      const isRootSsr = serverBuild?.routes.some(
+        (route) => route === '/' || /^\/index\.[^/]+$/.test(route),
+      );
+      if (isRootSsr) {
+        rmSync(join(outDir, 'index.html'), { force: true });
+      }
 
       await writeSeoFiles(outDir, renderedRoutes, {
         site: baseConfig.site,

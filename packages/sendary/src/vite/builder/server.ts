@@ -17,6 +17,7 @@ import { CompiledApiRouteEntry, CompiledRouteEntry } from '~/core/routing';
 import { getUniqueArray } from '~/utils/array';
 import { Spinner } from '~/utils/spinner';
 import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
+import { createVercelRewrites } from '~/ssr/adapters';
 
 import { collectCssFiles, collectJavaScriptFiles } from './ssr';
 
@@ -157,6 +158,7 @@ export async function createServerBuild(
     compileOutDir?: string;
     adapter?: ServerAdapterOption;
     serverOutDir?: string;
+    serverHeaders?: Record<string, string>;
     apiRoutes?: Record<string, CompiledApiRouteEntry>;
   },
 ): Promise<ServerBuildResult | null> {
@@ -319,6 +321,7 @@ export async function createServerBuild(
 
 export const template = ${JSON.stringify(template)};
 export const base = ${JSON.stringify(options?.base)};
+export const defaultHeaders = ${JSON.stringify(options?.serverHeaders)};
 export const DefaultLayoutComponent = ${rootLayoutExpr};
 export const ErrorComponent = ${errorExpr};
 
@@ -336,6 +339,7 @@ export function createHandler(overrides = {}) {
     apiRoutes,
     template,
     base,
+    ...(defaultHeaders ? { headers: defaultHeaders } : {}),
     ...(DefaultLayoutComponent ? { DefaultLayoutComponent } : {}),
     ...(ErrorComponent ? { ErrorComponent } : {}),
     ...overrides,
@@ -403,6 +407,9 @@ export default handler;
         base: options?.base ?? '/',
         routes: ssrPageKeys,
         apiRoutes: apiRouteKeys,
+        ...(adapterName === 'vercel'
+          ? { rewrites: createVercelRewrites(ssrPageKeys, apiRouteKeys) }
+          : {}),
       },
       null,
       2,

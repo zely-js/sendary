@@ -9,6 +9,7 @@ import {
   createNetlifyAdapter,
   createNodeAdapter,
   createVercelAdapter,
+  createVercelRewrites,
 } from '../adapters';
 
 describe('Hybrid SSR Fetch handler and deployment adapters (FEAT-11)', () => {
@@ -202,5 +203,84 @@ describe('Hybrid SSR Fetch handler and deployment adapters (FEAT-11)', () => {
     } finally {
       await rm(staticDir, { recursive: true, force: true });
     }
+  });
+
+  it('passes isDataRequest and responseHeaders, applies default headers/onResponse, and generates Vercel rewrites', async () => {
+    const itemRoute = convertToRegex('/c/[id].tsx');
+    const seenDataFlags: boolean[] = [];
+
+    const customHandler = createRequestHandler({
+      headers: {
+        'cache-control': 'private, no-store',
+        vary: 'Cookie',
+        'x-frame-options': 'DENY',
+      },
+      onResponse: (res) => {
+        const nextHeaders = new Headers(res.headers);
+        nextHeaders.set('x-powered-hook', 'sendary');
+        return new Response(res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers: nextHeaders,
+        });
+      },
+      routes: [
+        {
+          manifest: {
+            path: '/c/[id].tsx',
+            originalPath: '/c/[id].tsx',
+            regexp: itemRoute.regex,
+            params: itemRoute.params,
+            buildPath: '',
+            buildServerPath: '',
+          },
+          getServerSideProps: async ({ params, isDataRequest, responseHeaders }) => {
+            seenDataFlags.push(isDataRequest);
+            responseHeaders.set('x-route-id', String(params.id));
+            return { id: params.id, fromData: isDataRequest };
+          },
+          component: ({ props }: any) => <div>{props.id}</div>,
+        },
+      ],
+    });
+
+    const docRes = await customHandler(new Request('https://example.com/c/abc'));
+    expect(docRes.status).toBe(200);
+    expect(docRes.headers.get('cache-control')).toBe('private, no-store');
+    expect(docRes.headers.get('vary')).toBe('Cookie');
+    expect(docRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(docRes.headers.get('x-route-id')).toBe('abc');
+    expect(docRes.headers.get('x-powered-hook')).toBe('sendary');
+
+    const dataRes = await customHandler(
+      new Request('https://example.com/_sendary/data?path=%2Fc%2Fabc'),
+    );
+    expect(dataRes.status).toBe(200);
+    expect(dataRes.headers.get('x-route-id')).toBe('abc');
+    expect(dataRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(await dataRes.json()).toEqual({
+      props: { id: 'abc', fromData: true },
+      status: 200,
+    });
+    expect(seenDataFlags).toEqual([false, true]);
+
+    const vercelAdapter = createVercelAdapter(customHandler, {
+      headers: { 'x-adapter-header': 'vercel' },
+    });
+    const vercelRes = await vercelAdapter.GET(new Request('https://example.com/c/xyz'));
+    expect(vercelRes.headers.get('x-adapter-header')).toBe('vercel');
+
+    expect(
+      createVercelRewrites(
+        ['/index.tsx', '/c/[id].tsx', '/docs/[...slug].tsx'],
+        ['/api/health.ts'],
+      ),
+    ).toEqual([
+      { source: '/_sendary/data', destination: '/api/ssr' },
+      { source: '/', destination: '/api/ssr' },
+      { source: '/c/:id', destination: '/api/ssr' },
+      { source: '/docs/:slug*', destination: '/api/ssr' },
+      { source: '/api/health', destination: '/api/ssr' },
+    ]);
   });
 });

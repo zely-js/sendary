@@ -33,4 +33,21 @@ describe('Component exports', () => {
     expect(Island).toBeDefined();
     expect(IslandDefault).toBe(Island);
   });
+
+  it('exposes sendary/router in package.json exports and build.json', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const pkg = JSON.parse(
+      readFileSync(join(__dirname, '..', '..', '..', 'package.json'), 'utf-8'),
+    );
+    const buildEntries: string[] = JSON.parse(
+      readFileSync(join(__dirname, '..', '..', '..', 'build.json'), 'utf-8'),
+    );
+    expect(pkg.exports['./router']).toEqual({
+      types: './dist/router.d.ts',
+      require: './dist/router.js',
+      import: './dist/router.mjs',
+    });
+    expect(buildEntries).toContain('src/router.ts');
+  });
 });

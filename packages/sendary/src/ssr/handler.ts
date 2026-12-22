@@ -47,6 +47,14 @@ export interface RequestHandlerOptions {
   ErrorComponent?: SendaryErrorComponent;
   DefaultLayoutComponent?: SendaryLayout;
   base?: string;
+  /**
+   * Default response headers applied to SSR and API responses (can be overridden per-route).
+   */
+  headers?: HeadersInit;
+  /**
+   * Optional hook invoked after a `Response` is produced, allowing header mutation or wrapping.
+   */
+  onResponse?: (response: Response, request: Request) => Response | Promise<Response>;
 }
 
 export type FetchHandler = (request: Request) => Promise<Response>;
@@ -161,13 +169,59 @@ function stripBasePath(pathname: string, base?: string): string {
   return pathname;
 }
 
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: {
+function mergeHeaders(
+  base: HeadersInit | undefined,
+  ...extras: Array<HeadersInit | undefined>
+): Headers {
+  const merged = new Headers(base);
+  for (const extra of extras) {
+    if (!extra) continue;
+    const h = new Headers(extra);
+    h.forEach((value, key) => {
+      if (key.toLowerCase() === 'set-cookie') {
+        merged.append(key, value);
+      } else {
+        merged.set(key, value);
+      }
+    });
+  }
+  return merged;
+}
+
+function jsonResponse(
+  payload: unknown,
+  status = 200,
+  extraHeaders?: HeadersInit,
+): Response {
+  const headers = mergeHeaders(
+    {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
     },
+    extraHeaders,
+  );
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers,
+  });
+}
+
+function applyDefaultHeaders(response: Response, defaultHeaders?: HeadersInit): Response {
+  if (!defaultHeaders) return response;
+  const defaults = new Headers(defaultHeaders);
+  const nextHeaders = new Headers(response.headers);
+  let changed = false;
+  defaults.forEach((value, key) => {
+    if (!nextHeaders.has(key)) {
+      nextHeaders.set(key, value);
+      changed = true;
+    }
+  });
+  if (!changed) return response;
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: nextHeaders,
   });
 }
 
@@ -184,6 +238,13 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
   const manifests = routes.map((r) => r.manifest);
   const routeByPath = new Map(routes.map((r) => [r.manifest.path, r]));
 
+  const finalize = async (response: Response, request: Request): Promise<Response> => {
+    const withDefaults = applyDefaultHeaders(response, options.headers);
+    return options.onResponse
+      ? await options.onResponse(withDefaults, request)
+      : withDefaults;
+  };
+
   return async function handleRequest(request: Request): Promise<Response> {
     const url = new URL(request.url, 'http://localhost');
     const strippedPathname = stripBasePath(url.pathname, options.base);
@@ -193,7 +254,7 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
       const apiPathname = normalizeRouteKey(strippedPathname);
       const apiResponse = await dispatchApiRoute(request, apiPathname, apiRoutes);
       if (apiResponse) {
-        return apiResponse;
+        return finalize(apiResponse, request);
       }
     }
 
@@ -205,7 +266,7 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
 
     if (!matchedManifest) {
       if (isDataRequest) {
-        return jsonResponse({ props: {}, status: 404 }, 404);
+        return finalize(jsonResponse({ props: {}, status: 404 }, 404), request);
       }
 
       const html = serverRendering(ErrorComponent, {
@@ -219,10 +280,13 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
         base: options.base,
         status: 404,
       });
-      return new Response(html, {
-        status: 404,
-        headers: { 'content-type': 'text/html; charset=utf-8' },
-      });
+      return finalize(
+        new Response(html, {
+          status: 404,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        }),
+        request,
+      );
     }
 
     const entry = routeByPath.get(matchedManifest.path)!;
@@ -235,6 +299,7 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
       }) ?? {};
 
     let pageProps: any = {};
+    const responseHeaders = new Headers();
 
     if (entry.getServerSideProps) {
       const result = await entry.getServerSideProps({
@@ -243,11 +308,16 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
         pathname,
         query: targetUrl.searchParams,
         headers: request.headers,
+        isDataRequest,
+        responseHeaders,
       });
 
       if (isNotFoundResult(result)) {
         if (isDataRequest) {
-          return jsonResponse({ props: {}, status: 404 }, 404);
+          return finalize(
+            jsonResponse({ props: {}, status: 404 }, 404, responseHeaders),
+            request,
+          );
         }
 
         const html = serverRendering(ErrorComponent, {
@@ -261,35 +331,54 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
           base: options.base,
           status: 404,
         });
-        return new Response(html, {
-          status: 404,
-          headers: { 'content-type': 'text/html; charset=utf-8' },
-        });
+        return finalize(
+          new Response(html, {
+            status: 404,
+            headers: mergeHeaders(
+              { 'content-type': 'text/html; charset=utf-8' },
+              responseHeaders,
+            ),
+          }),
+          request,
+        );
       }
 
       if (isRedirectResult(result)) {
         if (isDataRequest) {
-          return jsonResponse(
-            {
-              props: {},
-              status: result.redirect.status ?? 307,
-              redirect: result.redirect.destination,
-            },
-            200,
+          return finalize(
+            jsonResponse(
+              {
+                props: {},
+                status: result.redirect.status ?? 307,
+                redirect: result.redirect.destination,
+              },
+              200,
+              responseHeaders,
+            ),
+            request,
           );
         }
 
-        return new Response(null, {
-          status: result.redirect.status ?? 307,
-          headers: { location: result.redirect.destination },
-        });
+        return finalize(
+          new Response(null, {
+            status: result.redirect.status ?? 307,
+            headers: mergeHeaders(
+              { location: result.redirect.destination },
+              responseHeaders,
+            ),
+          }),
+          request,
+        );
       }
 
       pageProps = result ?? {};
     }
 
     if (isDataRequest) {
-      return jsonResponse({ props: pageProps, status: 200 }, 200);
+      return finalize(
+        jsonResponse({ props: pageProps, status: 200 }, 200, responseHeaders),
+        request,
+      );
     }
 
     const html = serverRendering(entry.component, {
@@ -303,9 +392,15 @@ export function createRequestHandler(options: RequestHandlerOptions): FetchHandl
       base: options.base,
     });
 
-    return new Response(html, {
-      status: 200,
-      headers: { 'content-type': 'text/html; charset=utf-8' },
-    });
+    return finalize(
+      new Response(html, {
+        status: 200,
+        headers: mergeHeaders(
+          { 'content-type': 'text/html; charset=utf-8' },
+          responseHeaders,
+        ),
+      }),
+      request,
+    );
   };
 }

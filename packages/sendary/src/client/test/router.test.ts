@@ -659,6 +659,57 @@ describe('client router navigation (IMP-02)', () => {
     await router.push('/users/redir');
     expect(router.ssrCache.has('/users/redir')).toBe(false);
   });
+
+  it('supports skipData navigation option and ssrCache.clientNavigation skip/background modes', async () => {
+    mockManifest.push({
+      path: '/c/[id].tsx',
+      originalPath: '/c/[id].tsx',
+      regexp: /^\/c\/([^/]+)\/?$/,
+      params: ['id'],
+      buildPath: 'client/c/[id].js',
+      buildServerPath: 'server/c/[id].mjs',
+      renderMode: 'ssr',
+    });
+    mockPages['/c/[id].tsx'] = async () => ({ _page: () => 'chat' });
+
+    let resolveBg!: (value: any) => void;
+    const fetchMock = vi.fn(() => {
+      return new Promise((resolve) => {
+        resolveBg = resolve;
+      });
+    });
+    (global as any).fetch = fetchMock;
+
+    const { router } = await import('../router');
+
+    // Explicit skipData avoids network fetch entirely
+    await router.push('/c/1', { skipData: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(router.data.get('/c/1')).toEqual({ props: {} });
+
+    // clientNavigation: 'skip' avoids /_sendary/data on SPA push
+    router.configureSSRCache({ clientNavigation: 'skip' });
+    await router.push('/c/2');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(router.data.get('/c/2')).toEqual({ props: {} });
+
+    // clientNavigation: 'background' resolves navigation immediately and updates in background
+    router.configureSSRCache({ clientNavigation: 'background' });
+    const listener = vi.fn();
+    const unsub = router.subscribeData(listener);
+    await router.push('/c/3');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(router.data.get('/c/3')).toEqual({ props: {} });
+
+    resolveBg({ json: async () => ({ props: { loaded: true }, status: 200 }) });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(router.data.get('/c/3')).toEqual({ props: { loaded: true }, status: 200 });
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsub();
+  });
 });
 
 describe('client router SSR context fallback', () => {

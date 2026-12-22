@@ -326,11 +326,13 @@ export interface ResolvedSSRCacheOptions {
   maxEntries: number;
   staleWhileRevalidate: boolean;
   prefetch: boolean;
+  clientNavigation: 'fetch' | 'skip' | 'background';
 }
 
 export interface RouterNavigationOptions {
   viewTransition?: boolean;
   bypassCache?: boolean;
+  skipData?: boolean;
 }
 
 const DEFAULT_SSR_CACHE_TTL = 30_000;
@@ -344,6 +346,7 @@ export function resolveSSRCacheConfig(config?: SSRCacheConfig): ResolvedSSRCache
       maxEntries: DEFAULT_SSR_CACHE_MAX_ENTRIES,
       staleWhileRevalidate: false,
       prefetch: false,
+      clientNavigation: 'fetch',
     };
   }
 
@@ -354,8 +357,14 @@ export function resolveSSRCacheConfig(config?: SSRCacheConfig): ResolvedSSRCache
       maxEntries: DEFAULT_SSR_CACHE_MAX_ENTRIES,
       staleWhileRevalidate: false,
       prefetch: false,
+      clientNavigation: 'fetch',
     };
   }
+
+  const clientNavigation =
+    config.clientNavigation === 'skip' || config.clientNavigation === 'background'
+      ? config.clientNavigation
+      : 'fetch';
 
   return {
     enabled: config.enabled ?? true,
@@ -373,6 +382,7 @@ export function resolveSSRCacheConfig(config?: SSRCacheConfig): ResolvedSSRCache
         : DEFAULT_SSR_CACHE_MAX_ENTRIES,
     staleWhileRevalidate: config.staleWhileRevalidate ?? false,
     prefetch: config.prefetch ?? false,
+    clientNavigation,
   };
 }
 
@@ -641,7 +651,10 @@ export class Router {
     }
 
     const navId = ++this.navigationId;
-    await this.goto(path, { bypassCache: options?.bypassCache });
+    await this.goto(path, {
+      bypassCache: options?.bypassCache,
+      skipData: options?.skipData,
+    });
     if (navId !== this.navigationId) return;
 
     historyStore.push(path, useVT);
@@ -659,7 +672,10 @@ export class Router {
     }
 
     const navId = ++this.navigationId;
-    await this.goto(path, { bypassCache: options?.bypassCache });
+    await this.goto(path, {
+      bypassCache: options?.bypassCache,
+      skipData: options?.skipData,
+    });
     if (navId !== this.navigationId) return;
 
     historyStore.replace(path, useVT);
@@ -684,12 +700,27 @@ export class Router {
     key: string,
     fullTarget?: string,
     pageManifest?: PageManifest | null,
-    options?: { bypassCache?: boolean; updateActiveData?: boolean },
+    options?: {
+      bypassCache?: boolean;
+      updateActiveData?: boolean;
+      skipData?: boolean;
+      isInitialNavigation?: boolean;
+    },
   ): Promise<any> {
     const isSSR = pageManifest?.renderMode === 'ssr';
     const requestKey = fullTarget ?? key;
     const bypassCache = options?.bypassCache === true;
     const updateActiveData = options?.updateActiveData !== false;
+    const skipData = options?.skipData === true;
+
+    if (skipData) {
+      const existingData = (isSSR ? this.ssrCache.get(requestKey)?.data : undefined) ??
+        this.data.get(key) ?? { props: {} };
+      if (updateActiveData) {
+        this.data.set(key, existingData);
+      }
+      return Promise.resolve(existingData);
+    }
 
     if (isSSR) {
       if (
@@ -751,6 +782,44 @@ export class Router {
           }
 
           this.ssrCache.delete(requestKey);
+        }
+      }
+
+      if (!bypassCache && !options?.isInitialNavigation) {
+        if (this.ssrCacheConfig.clientNavigation === 'skip') {
+          const fallback = this.data.get(key) ?? { props: {} };
+          if (updateActiveData) {
+            this.data.set(key, fallback);
+          }
+          return Promise.resolve(fallback);
+        }
+
+        if (this.ssrCacheConfig.clientNavigation === 'background') {
+          const fallback = this.data.get(key) ?? { props: {} };
+          if (updateActiveData) {
+            this.data.set(key, fallback);
+          }
+          if (!this.inFlightData.has(requestKey)) {
+            const bgPromise = loadPageData(requestKey, pageManifest)
+              .then((freshData) => {
+                if (this.ssrCacheConfig.enabled && isCacheableSSRData(freshData)) {
+                  this.setSSRCacheEntry(requestKey, freshData);
+                }
+                if (this.getCurrentFullTarget() === requestKey) {
+                  this.data.set(key, freshData);
+                  this.notifyDataUpdate();
+                }
+                return freshData;
+              })
+              .catch(() => fallback)
+              .finally(() => {
+                if (this.inFlightData.get(requestKey) === bgPromise) {
+                  this.inFlightData.delete(requestKey);
+                }
+              });
+            this.inFlightData.set(requestKey, bgPromise);
+          }
+          return Promise.resolve(fallback);
         }
       }
     } else if (!bypassCache && this.data.has(key)) {
@@ -885,7 +954,14 @@ export class Router {
     return findPageDev(normalizeRouteKey(stripBase(url)), this.routes);
   }
 
-  async goto(href: string, options?: { bypassCache?: boolean }) {
+  async goto(
+    href: string,
+    options?: {
+      bypassCache?: boolean;
+      skipData?: boolean;
+      isInitialNavigation?: boolean;
+    },
+  ) {
     this.hook.dispatchEvent(new Event('load:start'));
 
     const parsed = new URL(href, window.location.origin);
@@ -907,6 +983,8 @@ export class Router {
         });
     const data = this.fetchPageDataDeduped(key, fullTarget, page, {
       bypassCache: options?.bypassCache,
+      skipData: options?.skipData,
+      isInitialNavigation: options?.isInitialNavigation,
     });
 
     const [, , loadedModule, loadedData] = await Promise.all([
@@ -938,6 +1016,12 @@ export const router = new Router(
   sendaryManifest.PAGES_MANIFEST,
   sendaryManifest.SSR_CACHE_CONFIG,
 );
+
+export function preloadAllPages() {
+  if (!isServerSide) {
+    router.preloadAllPages();
+  }
+}
 
 if (!isServerSide) {
   historyStore.setPopStateHandler((href) => {

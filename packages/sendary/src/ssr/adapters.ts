@@ -3,12 +3,59 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import type { FetchHandler } from './handler';
 
-export interface NodeAdapterOptions {
+export interface ServerAdapterRuntimeOptions {
+  /**
+   * Default HTTP headers appended to every response produced by the adapter
+   * when not already set by the handler.
+   */
+  headers?: HeadersInit;
+  /**
+   * Optional response middleware invoked after the Sendary handler returns.
+   */
+  onResponse?: (response: Response, request: Request) => Response | Promise<Response>;
+}
+
+export interface NodeAdapterOptions extends ServerAdapterRuntimeOptions {
   /**
    * Optional directory containing pre-rendered static HTML and client assets (e.g. `dist`).
    * Matching static files are served directly before falling through to the SSR handler.
    */
   staticDir?: string;
+}
+
+function wrapFetchHandler(
+  handler: FetchHandler,
+  options?: ServerAdapterRuntimeOptions,
+): FetchHandler {
+  if (!options?.headers && !options?.onResponse) {
+    return handler;
+  }
+
+  return async (request: Request): Promise<Response> => {
+    let response = await handler(request);
+    if (options.headers) {
+      const defaults = new Headers(options.headers);
+      const nextHeaders = new Headers(response.headers);
+      let changed = false;
+      defaults.forEach((value, key) => {
+        if (!nextHeaders.has(key)) {
+          nextHeaders.set(key, value);
+          changed = true;
+        }
+      });
+      if (changed) {
+        response = new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: nextHeaders,
+        });
+      }
+    }
+    if (options.onResponse) {
+      response = await options.onResponse(response, request);
+    }
+    return response;
+  };
 }
 
 const MIME_TYPES: Record<string, string> = {
@@ -168,6 +215,7 @@ export async function writeFetchResponseToNode(
  */
 export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOptions) {
   const staticRoot = options?.staticDir ? resolve(options.staticDir) : null;
+  const wrappedHandler = wrapFetchHandler(handler, options);
 
   return async function nodeListener(req: IncomingMessage, res: ServerResponse) {
     const protocol = (req.socket as any)?.encrypted ? 'https' : 'http';
@@ -198,7 +246,7 @@ export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOp
     }
 
     const request = await nodeRequestToFetchRequest(req, url);
-    const response = await handler(request);
+    const response = await wrappedHandler(request);
     await writeFetchResponseToNode(response, res, method);
   };
 }
@@ -206,35 +254,92 @@ export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOp
 /**
  * Adapts a Fetch-API Sendary handler for Cloudflare Workers.
  */
-export function createCloudflareAdapter(handler: FetchHandler) {
+export function createCloudflareAdapter(
+  handler: FetchHandler,
+  options?: ServerAdapterRuntimeOptions,
+) {
+  const wrapped = wrapFetchHandler(handler, options);
   return {
     async fetch(request: Request): Promise<Response> {
-      return handler(request);
+      return wrapped(request);
     },
   };
+}
+
+export interface VercelRewriteRule {
+  source: string;
+  destination: string;
+}
+
+/**
+ * Converts Sendary SSR/API route patterns into Vercel `vercel.json` rewrite rules.
+ */
+export function createVercelRewrites(
+  routes: string[],
+  apiRoutes: string[] = [],
+  destination = '/api/ssr',
+): VercelRewriteRule[] {
+  const toVercelSource = (route: string) => {
+    const withoutExt = route.replace(/\.[^/.]+$/, '');
+    const withoutIndex =
+      withoutExt === '/index' ? '/' : withoutExt.replace(/\/index$/, '');
+    return (
+      withoutIndex
+        .replace(/\/\[\[\.\.\.([^\]]+)\]\]/g, '/:$1*')
+        .replace(/\/\[\.\.\.([^\]]+)\]/g, '/:$1*')
+        .replace(/\[([^\]]+)\]/g, ':$1') || '/'
+    );
+  };
+
+  const rules: VercelRewriteRule[] = [];
+  const seen = new Set<string>();
+  const pushRule = (source: string) => {
+    if (seen.has(source)) return;
+    seen.add(source);
+    rules.push({ source, destination });
+  };
+
+  if (routes.length > 0) {
+    pushRule('/_sendary/data');
+  }
+  for (const route of routes) {
+    pushRule(toVercelSource(route));
+  }
+  for (const apiRoute of apiRoutes) {
+    pushRule(toVercelSource(apiRoute));
+  }
+  return rules;
 }
 
 /**
  * Adapts a Fetch-API Sendary handler for Vercel Edge / Serverless Functions.
  */
-export function createVercelAdapter(handler: FetchHandler) {
+export function createVercelAdapter(
+  handler: FetchHandler,
+  options?: ServerAdapterRuntimeOptions,
+) {
+  const wrapped = wrapFetchHandler(handler, options);
   return {
-    GET: (request: Request) => handler(request),
-    POST: (request: Request) => handler(request),
-    PUT: (request: Request) => handler(request),
-    PATCH: (request: Request) => handler(request),
-    DELETE: (request: Request) => handler(request),
-    HEAD: (request: Request) => handler(request),
-    OPTIONS: (request: Request) => handler(request),
-    fetch: (request: Request) => handler(request),
+    GET: (request: Request) => wrapped(request),
+    POST: (request: Request) => wrapped(request),
+    PUT: (request: Request) => wrapped(request),
+    PATCH: (request: Request) => wrapped(request),
+    DELETE: (request: Request) => wrapped(request),
+    HEAD: (request: Request) => wrapped(request),
+    OPTIONS: (request: Request) => wrapped(request),
+    fetch: (request: Request) => wrapped(request),
   };
 }
 
 /**
  * Adapts a Fetch-API Sendary handler for Netlify Functions v2.
  */
-export function createNetlifyAdapter(handler: FetchHandler) {
+export function createNetlifyAdapter(
+  handler: FetchHandler,
+  options?: ServerAdapterRuntimeOptions,
+) {
+  const wrapped = wrapFetchHandler(handler, options);
   return async function netlifyHandler(request: Request): Promise<Response> {
-    return handler(request);
+    return wrapped(request);
   };
 }

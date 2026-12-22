@@ -17,6 +17,10 @@ type AnchorBaseProps = Omit<React.ComponentPropsWithoutRef<'a'>, 'href' | 'onCli
    * Preload the target page's data during SSR.
    */
   preload?: boolean;
+  /**
+   * Skip fetching `/_sendary/data` (or static data JSON) during this SPA navigation.
+   */
+  skipData?: boolean;
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void | Promise<void>;
 };
 
@@ -40,6 +44,7 @@ export function Link({
   onFocus,
   prefetch = 'hover',
   preload,
+  skipData,
   children,
   ...props
 }: AnchorBaseProps) {
@@ -169,11 +174,19 @@ export function Link({
     const targetPath = target.pathname + target.search + target.hash;
     const navigatePush = async (path: string) => {
       if (sendaryRouter?.push) {
-        await sendaryRouter.push(path);
+        if (skipData) {
+          await sendaryRouter.push(path, { skipData: true });
+        } else {
+          await sendaryRouter.push(path);
+        }
         return;
       }
       if (sendaryRouter?.goto) {
-        await sendaryRouter.goto(target.pathname);
+        if (skipData) {
+          await sendaryRouter.goto(target.pathname, { skipData: true });
+        } else {
+          await sendaryRouter.goto(target.pathname);
+        }
       }
     };
 

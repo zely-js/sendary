@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
-import { ConfigEnv, Plugin } from 'vite';
+import { ConfigEnv, loadEnv, Plugin } from 'vite';
 
 import type { PageManifest } from '$sendary-manifest';
 
@@ -73,6 +73,13 @@ function serializeSSRCacheConfig(config?: SSRCacheConfig): string {
   }
   if (typeof config.prefetch === 'boolean') {
     entries.push(`prefetch: ${config.prefetch}`);
+  }
+  if (
+    config.clientNavigation === 'fetch' ||
+    config.clientNavigation === 'skip' ||
+    config.clientNavigation === 'background'
+  ) {
+    entries.push(`clientNavigation: ${JSON.stringify(config.clientNavigation)}`);
   }
   return `{${entries.join(', ')}}`;
 }
@@ -165,7 +172,26 @@ export function sendary(options?: BaseConfig): Plugin[] {
   let _manifest: string | null = null;
   let logger: import('vite').Logger;
   let env: ConfigEnv;
+  let resolvedMode = 'development';
+  let resolvedEnvDir = process.cwd();
+  const injectedEnvKeys = new Set<string>();
   let distInitialized = false;
+
+  const syncDevEnv = (mode: string, envDir: string) => {
+    const loaded = loadEnv(mode, envDir, '');
+    for (const key of Array.from(injectedEnvKeys)) {
+      if (!(key in loaded)) {
+        delete process.env[key];
+        injectedEnvKeys.delete(key);
+      }
+    }
+    for (const [key, value] of Object.entries(loaded)) {
+      if (!(key in process.env) || injectedEnvKeys.has(key)) {
+        process.env[key] = value;
+        injectedEnvKeys.add(key);
+      }
+    }
+  };
   let resolvedAliases: NormalizedAlias[] = [];
   let pageRefreshChain: Promise<void> = Promise.resolve();
 
@@ -272,7 +298,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
       });
     }
 
-    _manifest = `export const PAGES_MANIFEST = [\n  ${manifest.join(',\n  ')}\n];\nexport const SSR_CACHE_CONFIG = ${serializeSSRCacheConfig(options?.ssrCache)};`;
+    _manifest = `export const PAGES_MANIFEST = [\n  ${manifest.join(',\n  ')}\n];\nexport const SSR_CACHE_CONFIG = ${serializeSSRCacheConfig(options?.ssrCache)};\nexport const PRELOAD_STRATEGY = ${JSON.stringify(options?.preload ?? false)};`;
 
     try {
       writeRoutesDts(dist, allKeys);
@@ -313,6 +339,11 @@ export function sendary(options?: BaseConfig): Plugin[] {
       configResolved(config) {
         logger = config.logger;
         resolvedAliases = normalizeViteAliases(config.resolve?.alias);
+        resolvedMode = config.mode || 'development';
+        resolvedEnvDir = config.envDir || config.root || process.cwd();
+        if (config.command === 'serve') {
+          syncDevEnv(resolvedMode, resolvedEnvDir);
+        }
       },
 
       async transform(code, id, transformOptions) {
@@ -565,6 +596,9 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
         const command = env?.command ?? server.config?.command;
         if (command === 'serve') {
+          resolvedMode = server.config?.mode || resolvedMode;
+          resolvedEnvDir = server.config?.envDir || server.config?.root || resolvedEnvDir;
+          syncDevEnv(resolvedMode, resolvedEnvDir);
           const refreshApiRoutesIfNeeded = async (changedFile: string) => {
             const pagesDir = getPagesDirPath();
             const normalizedChanged = normalizePath(changedFile);
@@ -647,11 +681,25 @@ export function sendary(options?: BaseConfig): Plugin[] {
               });
           };
 
+          const syncEnvIfDotenv = (changedFile: string) => {
+            if (
+              isSamePath(dirname(changedFile), resolvedEnvDir) &&
+              basename(changedFile).startsWith('.env')
+            ) {
+              syncDevEnv(resolvedMode, resolvedEnvDir);
+            }
+          };
+
           server.watcher?.on?.('add', (file: string) => {
+            syncEnvIfDotenv(file);
             void refreshApiRoutesIfNeeded(file);
             refreshPageRoutesIfNeeded(file, 'add');
           });
+          server.watcher?.on?.('change', (file: string) => {
+            syncEnvIfDotenv(file);
+          });
           server.watcher?.on?.('unlink', (file: string) => {
+            syncEnvIfDotenv(file);
             void refreshApiRoutesIfNeeded(file);
             refreshPageRoutesIfNeeded(file, 'unlink');
           });
@@ -755,12 +803,19 @@ export function sendary(options?: BaseConfig): Plugin[] {
                   },
                 );
 
+                const responseHeaders = new Headers();
                 data = await serverModule[PAGE_SERVER_SIDE_DATA_FUNCTION]({
                   request,
                   params: params ?? {},
                   pathname: routeKey,
                   query: clientURL.searchParams,
                   headers,
+                  isDataRequest: true,
+                  responseHeaders,
+                });
+
+                responseHeaders.forEach((value, key) => {
+                  res.setHeader(key, value);
                 });
 
                 if (isNotFoundResult(data)) {
@@ -839,7 +894,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
           return resolvedManifestModuleId;
         } else if (id === clientModuleId) {
           return resolvedClientModuleId;
-        } else if (id === routerModuleId) {
+        } else if (id === routerModuleId || id === 'sendary/router') {
           return resolvedRouterModuleId;
         }
       },

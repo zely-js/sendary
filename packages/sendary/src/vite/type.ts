@@ -78,6 +78,15 @@ export interface ServerSidePropsContext<ParamsType = Record<string, any>> {
   pathname: string;
   query: URLSearchParams;
   headers: Headers;
+  /**
+   * `true` when invoked for a client-side SPA data request (`/_sendary/data` in prod, `/.sendary/__page_data` in dev),
+   * `false` for initial HTML document rendering.
+   */
+  isDataRequest: boolean;
+  /**
+   * Mutable response headers merged into the SSR HTTP response.
+   */
+  responseHeaders: Headers;
 }
 
 export type ServerSidePropsFC<T = any, ParamsType = Record<string, any>> = (

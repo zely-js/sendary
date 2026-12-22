@@ -35,6 +35,8 @@ export interface RobotsOptions {
   disallow?: string[];
 }
 
+export type SSRClientNavigationMode = 'fetch' | 'skip' | 'background';
+
 export interface SSRCacheOptions {
   /**
    * Enable or disable client-side SSR page data caching.
@@ -61,6 +63,14 @@ export interface SSRCacheOptions {
    * @default false
    */
   prefetch?: boolean;
+  /**
+   * Controls how SPA navigation handles `/_sendary/data` requests for SSR routes:
+   * - `'fetch'` (default): wait for `/_sendary/data` unless a fresh cache entry exists.
+   * - `'skip'`: skip `/_sendary/data` during client-side navigation and reuse cached/empty props.
+   * - `'background'`: navigate immediately with cached/empty props and revalidate in the background.
+   * @default 'fetch'
+   */
+  clientNavigation?: SSRClientNavigationMode;
 }
 
 export type SSRCacheConfig = boolean | SSRCacheOptions;
@@ -130,6 +140,18 @@ export interface BaseConfig {
    * @default '<outDir>/server'
    */
   serverOutDir?: string;
+  /**
+   * Default HTTP response headers applied to all generated SSR and API responses
+   * (e.g. `Cache-Control`, `Vary`, security headers).
+   */
+  serverHeaders?: Record<string, string>;
+  /**
+   * Controls automatic background preloading of page chunks in the browser.
+   * - `'idle'`: preload all page chunks via `requestIdleCallback` after initial hydration.
+   * - `false` (default): only preload on `<Link>` interaction or explicit `preloadAllPages()`.
+   * @default false
+   */
+  preload?: false | 'idle';
   /**
    * Client-side cache configuration for SSR pages (`getServerSideProps` / `dynamic = true`).
    * Disabled by default to keep SSR pages always fresh unless opted in.

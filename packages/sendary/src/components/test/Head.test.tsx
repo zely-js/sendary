@@ -51,4 +51,47 @@ describe('<Head /> (IMP-05)', () => {
     expect(headSource).not.toMatch(/from\s+['"]react-dom\/server['"]/);
     expect(islandBrowserSource).not.toMatch(/from\s+['"]react-dom\/server['"]/);
   });
+
+  it('deduplicates <title> and <meta> tags against template and layout <Head> during serverRendering', async () => {
+    const { serverRendering } = await import('~/vite/builder/ssr');
+    const Layout = ({ children }: { children: React.ReactNode }) => (
+      <>
+        <Head>
+          <title>Layout Title</title>
+          <meta name="description" content="Layout description" />
+        </Head>
+        {children}
+      </>
+    );
+    const Page = () => (
+      <>
+        <Head>
+          <title>Page Title</title>
+          <meta name="description" content="Page description" />
+        </Head>
+        <main>Hello</main>
+      </>
+    );
+
+    const html = serverRendering(Page, {
+      Layout,
+      props: { props: {}, params: {} },
+      template:
+        '<!doctype html><html><head><meta charset="utf-8" /><title>Default Template Title</title><meta name="description" content="Template description" /></head><body><div id="_app"></div></body></html>',
+      cssFiles: [],
+      staticManifest: {},
+      path: '/',
+      scripts: [],
+    });
+
+    const titleMatches = html.match(/<title\b[^>]*>[\s\S]*?<\/title>/gi) ?? [];
+    expect(titleMatches).toHaveLength(1);
+    expect(titleMatches[0]).toContain('Page Title');
+
+    const descMatches =
+      html.match(/<meta\b[^>]*\bname=["']description["'][^>]*>/gi) ?? [];
+    expect(descMatches).toHaveLength(1);
+    expect(descMatches[0]).toContain('Page description');
+    expect(html).toContain('<meta charset="utf-8" />');
+  });
 });

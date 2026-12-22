@@ -66,17 +66,20 @@ export function vmPlugin(): Plugin {
   return {
     name: 'sendary/esbuild-router-plugin',
     setup(build) {
-      build.onResolve({ filter: /^\$sendary-router$/ }, (args) => {
+      build.onResolve({ filter: /^(\$sendary-router|sendary\/router)$/ }, (args) => {
         return { path: args.path, namespace: 'virtual' };
       });
 
-      build.onLoad({ filter: /^\$sendary-router$/, namespace: 'virtual' }, () => {
-        return {
-          contents: SERVER_ROUTER_MODULE,
-          loader: 'js',
-          resolveDir: process.cwd(),
-        };
-      });
+      build.onLoad(
+        { filter: /^(\$sendary-router|sendary\/router)$/, namespace: 'virtual' },
+        () => {
+          return {
+            contents: SERVER_ROUTER_MODULE,
+            loader: 'js',
+            resolveDir: process.cwd(),
+          };
+        },
+      );
     },
   };
 }

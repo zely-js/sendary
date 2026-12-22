@@ -28,12 +28,16 @@ declare module '$sendary-manifest' {
     maxEntries?: number;
     staleWhileRevalidate?: boolean;
     prefetch?: boolean;
+    clientNavigation?: 'fetch' | 'skip' | 'background';
   }
 
   export type SSRCacheConfig = boolean | SSRCacheOptions;
 
+  export type PreloadStrategy = false | 'idle';
+
   export const PAGES_MANIFEST: PageManifest[];
   export const SSR_CACHE_CONFIG: SSRCacheConfig | undefined;
+  export const PRELOAD_STRATEGY: PreloadStrategy | undefined;
 }
 
 declare module '$sendary-pages' {
@@ -87,6 +91,7 @@ declare module '$sendary-router' {
   export interface RouterNavigationOptions {
     viewTransition?: boolean;
     bypassCache?: boolean;
+    skipData?: boolean;
   }
 
   export function useRouter(): {
@@ -207,7 +212,11 @@ declare module '$sendary-router' {
      */
     goto(
       href: string,
-      options?: { bypassCache?: boolean },
+      options?: {
+        bypassCache?: boolean;
+        skipData?: boolean;
+        isInitialNavigation?: boolean;
+      },
     ): Promise<{ modules: any; data: any } | undefined>;
 
     /**
@@ -236,6 +245,8 @@ declare module '$sendary-router' {
      */
     prefetch(url: string): Promise<void>;
   }
+
+  export function preloadAllPages(): void;
 
   export const router: Router;
 }

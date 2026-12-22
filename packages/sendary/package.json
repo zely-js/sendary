@@ -46,6 +46,11 @@
       "require": "./dist/client.js",
       "import": "./dist/client.mjs"
     },
+    "./router": {
+      "types": "./dist/router.d.ts",
+      "require": "./dist/router.js",
+      "import": "./dist/router.mjs"
+    },
     "./Link": {
       "types": "./dist/Link.d.ts",
       "require": "./dist/Link.js",

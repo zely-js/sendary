@@ -130,6 +130,109 @@ function getHtmlOutput(
     : join(outdir, route, 'index.html');
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const HEAD_ELEMENT_RE =
+  /<(title|script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>|<(meta|link|base|area|br|col|embed|hr|img|input|param|source|track|wbr)\b[^>]*\/?>|<([a-zA-Z][\w:-]*)\b[^>]*>[\s\S]*?<\/\3>/gi;
+
+function extractHeadDedupKeyFromHtml(tagHtml: string): string | null {
+  const keyMatch = tagHtml.match(/\bdata-sendary-head-key=(?:"([^"]+)"|'([^']+)')/i);
+  if (keyMatch) {
+    return keyMatch[1] ?? keyMatch[2] ?? null;
+  }
+  if (/^<title\b/i.test(tagHtml)) {
+    return 'title';
+  }
+  return null;
+}
+
+function stripMatchingTemplateHeadTags(inner: string, dedupKeys: Set<string>): string {
+  let result = inner;
+  for (const key of dedupKeys) {
+    if (key === 'title') {
+      result = result.replace(/<title\b[^>]*>[\s\S]*?<\/title>\s*/gi, '');
+    } else if (key === 'base') {
+      result = result.replace(/<base\b[^>]*\/?>\s*/gi, '');
+    } else if (key === 'meta:charset') {
+      result = result.replace(/<meta\b[^>]*\bcharset\s*=[^>]*\/?>\s*/gi, '');
+    } else if (key.startsWith('meta:name:')) {
+      const name = escapeRegExp(key.slice('meta:name:'.length));
+      result = result.replace(
+        new RegExp(
+          `<meta\\b[^>]*\\bname\\s*=\\s*(?:"${name}"|'${name}'|${name})(?=[\\s/>])[^>]*\\/?>\\s*`,
+          'gi',
+        ),
+        '',
+      );
+    } else if (key.startsWith('meta:property:')) {
+      const prop = escapeRegExp(key.slice('meta:property:'.length));
+      result = result.replace(
+        new RegExp(
+          `<meta\\b[^>]*\\bproperty\\s*=\\s*(?:"${prop}"|'${prop}'|${prop})(?=[\\s/>])[^>]*\\/?>\\s*`,
+          'gi',
+        ),
+        '',
+      );
+    } else if (key.startsWith('meta:http-equiv:')) {
+      const equiv = escapeRegExp(key.slice('meta:http-equiv:'.length));
+      result = result.replace(
+        new RegExp(
+          `<meta\\b[^>]*\\bhttp-equiv\\s*=\\s*(?:"${equiv}"|'${equiv}'|${equiv})(?=[\\s/>])[^>]*\\/?>\\s*`,
+          'gi',
+        ),
+        '',
+      );
+    } else if (key === 'link:canonical') {
+      result = result.replace(
+        /<link\b[^>]*\brel\s*=\s*(?:"canonical"|'canonical'|canonical)(?=[\s/>])[^>]*\/?>\s*/gi,
+        '',
+      );
+    }
+  }
+  return result;
+}
+
+function deduplicateSSRHeadEntries(chunks: string[]): {
+  html: string[];
+  dedupKeys: Set<string>;
+} {
+  const items: Array<{ html: string; key: string | null }> = [];
+  const keyToIndex = new Map<string, number>();
+
+  for (const chunk of chunks) {
+    let lastIndex = 0;
+    HEAD_ELEMENT_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = HEAD_ELEMENT_RE.exec(chunk)) !== null) {
+      if (match.index > lastIndex) {
+        const leading = chunk.slice(lastIndex, match.index);
+        if (leading) items.push({ html: leading, key: null });
+      }
+      const tagHtml = match[0];
+      const key = extractHeadDedupKeyFromHtml(tagHtml);
+      if (key) {
+        const prevIndex = keyToIndex.get(key);
+        if (prevIndex !== undefined) {
+          items[prevIndex].html = '';
+        }
+        keyToIndex.set(key, items.length);
+      }
+      items.push({ html: tagHtml, key });
+      lastIndex = match.index + tagHtml.length;
+    }
+    if (lastIndex < chunk.length) {
+      items.push({ html: chunk.slice(lastIndex), key: null });
+    }
+  }
+
+  return {
+    html: items.map((item) => item.html).filter(Boolean),
+    dedupKeys: new Set(keyToIndex.keys()),
+  };
+}
+
 export const serverRendering = (
   children: any,
   {
@@ -190,10 +293,11 @@ export const serverRendering = (
     `<script id="__SENDARY_DATA__" type="application/json">${escapeJsonForHtml(inlinePayload)}</script>`,
   );
 
+  const headHtmlChunks: string[] = [];
   for (const head of ssrCtx.head) {
     switch (head.type) {
       case 'html':
-        insert.push(head.data);
+        headHtmlChunks.push(head.data);
         break;
 
       case 'preload-data-link': {
@@ -213,9 +317,14 @@ export const serverRendering = (
     }
   }
 
-  template = template.replace(/<head[^>]*>([\s\S]*?)<\/head>/, (match, inner) => {
-    const attributes = match.match(/<head([^>]*)>/)?.[1] || '';
-    return `<head${attributes}>${insert.join('')}\n${inner}</head>`;
+  const { html: dedupedHeadHtml, dedupKeys } = deduplicateSSRHeadEntries(headHtmlChunks);
+  insert.push(...dedupedHeadHtml);
+
+  template = template.replace(/<head[^>]*>([\s\S]*?)<\/head>/i, (match, inner) => {
+    const attributes = match.match(/<head([^>]*)>/i)?.[1] || '';
+    const cleanedInner =
+      dedupKeys.size > 0 ? stripMatchingTemplateHeadTags(inner, dedupKeys) : inner;
+    return `<head${attributes}>${insert.join('')}\n${cleanedInner}</head>`;
   });
 
   return template.replace('<div id="_app"></div>', `<div id="_app">${string}</div>`);

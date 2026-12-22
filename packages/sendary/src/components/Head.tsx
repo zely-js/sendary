@@ -223,15 +223,36 @@ export function Head({ children }: { children: ReactElement | ReactElement[] }) 
       const dedupKey = getHeadDedupKey(el);
 
       if (dedupKey) {
+        const escapeSelector = (val: string) =>
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(val)
+            : val.replace(/"/g, '\\"');
+
         document.head
-          .querySelectorAll(
-            `[data-sendary-head-key="${CSS.escape ? CSS.escape(dedupKey) : dedupKey.replace(/"/g, '\\"')}"]`,
-          )
+          .querySelectorAll(`[data-sendary-head-key="${escapeSelector(dedupKey)}"]`)
           .forEach((existing) => existing.parentNode?.removeChild(existing));
 
         if (dedupKey === 'title') {
           document.head
-            .querySelectorAll('title[data-ssr-head], title[data-sendary-head]')
+            .querySelectorAll('title')
+            .forEach((existing) => existing.parentNode?.removeChild(existing));
+        } else if (dedupKey === 'base') {
+          document.head
+            .querySelectorAll('base')
+            .forEach((existing) => existing.parentNode?.removeChild(existing));
+        } else if (dedupKey === 'link:canonical') {
+          document.head
+            .querySelectorAll('link[rel="canonical"]')
+            .forEach((existing) => existing.parentNode?.removeChild(existing));
+        } else if (dedupKey.startsWith('meta:name:')) {
+          const name = dedupKey.slice('meta:name:'.length);
+          document.head
+            .querySelectorAll(`meta[name="${escapeSelector(name)}" i]`)
+            .forEach((existing) => existing.parentNode?.removeChild(existing));
+        } else if (dedupKey.startsWith('meta:property:')) {
+          const prop = dedupKey.slice('meta:property:'.length);
+          document.head
+            .querySelectorAll(`meta[property="${escapeSelector(prop)}" i]`)
             .forEach((existing) => existing.parentNode?.removeChild(existing));
         }
       }
