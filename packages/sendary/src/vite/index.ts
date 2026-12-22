@@ -333,7 +333,21 @@ export function sendary(options?: BaseConfig): Plugin[] {
         config.resolve ??= {};
         config.resolve.alias ??= {};
         resolvedAliases = normalizeViteAliases(config.resolve.alias);
-        config.resolve.alias['$sendary-pages'] = join(dist, 'manifest.js');
+        if (Array.isArray(config.resolve.alias)) {
+          config.resolve.alias.push(
+            { find: '$sendary-pages', replacement: join(dist, 'manifest.js') },
+            { find: 'sendary/router', replacement: routerModuleId },
+          );
+        } else {
+          config.resolve.alias['$sendary-pages'] = join(dist, 'manifest.js');
+          config.resolve.alias['sendary/router'] = routerModuleId;
+        }
+
+        config.optimizeDeps ??= {};
+        config.optimizeDeps.exclude = [
+          ...(config.optimizeDeps.exclude ?? []),
+          'sendary/router',
+        ];
       },
 
       configResolved(config) {
@@ -912,6 +926,15 @@ export function sendary(options?: BaseConfig): Plugin[] {
           return {
             code: readFileSync(resolveRuntimeFile('router.mjs'), 'utf-8'),
           };
+        }
+      },
+    },
+    {
+      name: 'sendary:router-resolve',
+      enforce: 'pre',
+      resolveId(id) {
+        if (id === 'sendary/router') {
+          return resolvedRouterModuleId;
         }
       },
     },

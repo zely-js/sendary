@@ -502,4 +502,39 @@ describe('sendary dev HMR', () => {
       'export const SSR_CACHE_CONFIG = {enabled: true, ttl: Infinity, maxEntries: 25, staleWhileRevalidate: true, prefetch: true};',
     );
   });
+
+  it('resolves sendary/router to the same virtual module as $sendary-router before Vite exports resolver', async () => {
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'sendary-router-alias-')));
+    const pagesDirectory = join(directory, 'pages');
+    await mkdir(pagesDirectory, { recursive: true });
+    await writeFile(join(pagesDirectory, 'index.tsx'), 'export default () => null;');
+
+    process.chdir(directory);
+
+    const server = await createServer({
+      configFile: false,
+      root: directory,
+      logLevel: 'silent',
+      server: { middlewareMode: true, watch: null },
+      optimizeDeps: { noDiscovery: true },
+      plugins: [...sendary()],
+    });
+
+    try {
+      const clientFromSubpath = await server.pluginContainer.resolveId('sendary/router');
+      const clientFromVirtual = await server.pluginContainer.resolveId('$sendary-router');
+      const ssrFromSubpath = await server.pluginContainer.resolveId(
+        'sendary/router',
+        undefined,
+        { ssr: true },
+      );
+
+      expect(clientFromSubpath?.id).toBe('\0$sendary-router');
+      expect(clientFromVirtual?.id).toBe('\0$sendary-router');
+      expect(ssrFromSubpath?.id).toBe('\0$sendary-router');
+      expect(server.config.optimizeDeps.exclude).toContain('sendary/router');
+    } finally {
+      await server.close();
+    }
+  });
 });
