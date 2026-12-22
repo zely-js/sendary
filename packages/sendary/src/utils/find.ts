@@ -1,4 +1,5 @@
 import { PageManifest } from '$sendary-manifest';
+import { isSpecialRouteKey } from './urlPath';
 
 export interface RouteMatchTarget {
   path: string;
@@ -55,19 +56,6 @@ export function findMatchingRoute<T extends RouteMatchTarget>(
 }
 
 export const findPage = (url: string, manifest: PageManifest[]): PageManifest | null => {
-  const sortedManifest = [...manifest].sort(
-    (a, b) => getRouteScore(b) - getRouteScore(a),
-  );
-
-  for (const route of sortedManifest) {
-    if (
-      route.regexp.test(decodeURIComponent(url)) &&
-      !route.path.startsWith('[') &&
-      !route.path.endsWith(']')
-    ) {
-      return route;
-    }
-  }
-
-  return null;
+  const candidates = manifest.filter((route) => !isSpecialRouteKey(route.path));
+  return findMatchingRoute(url, candidates);
 };

@@ -42,7 +42,7 @@ export default defineConfig({
 ## Playgrounds & Examples
 
 - Hybrid SSG + SSR Playground: [`playgrounds/server`](./playgrounds/server)
-- [Development Docs](https://zely.vercel.app) ([Code](https://github.com/do4ng/website))
+- [Documentation](https://sendary.vercel.app) ([Code](https://github.com/do4ng/website))
 - [Blog](https://do4ng.vercel.app) ([Code](https://github.com/do4ng/do4ng.github.io))
 
 ## LICENSE

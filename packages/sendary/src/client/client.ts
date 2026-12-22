@@ -21,7 +21,10 @@ function App() {
     router.getDataVersion ?? zeroVersion,
     zeroVersion,
   );
-  const url = normalizeRouteKey(new URL(location, window.location.origin).pathname);
+  const rawPathname = new URL(location, window.location.origin).pathname;
+  const url = normalizeRouteKey(
+    router.stripBase ? router.stripBase(rawPathname) : rawPathname,
+  );
   const pageData = router.data.get(url);
   const page = router.findPage(url);
   const Layout = router.layout._page;

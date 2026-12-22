@@ -104,4 +104,30 @@ describe('findPage', () => {
     expect(findPage('/docs/guides/install', routes)?.path).toBe('/docs/[...slug].tsx');
     expect(findPage('/docs', routes)?.path).toBe('/docs/[[...slug]].tsx');
   });
+
+  it('handles malformed percent-encoding without throwing and skips special layout keys', () => {
+    const routes: PageManifest[] = [
+      {
+        path: '[layout]:/docs',
+        regexp: /^\/docs$/,
+        params: [],
+        originalPath: '[layout]:/docs',
+        buildPath: '',
+        buildServerPath: '',
+      },
+      {
+        path: '/docs/intro.tsx',
+        regexp: /^\/docs\/intro\/?$/,
+        params: [],
+        originalPath: '/docs/intro.tsx',
+        buildPath: '',
+        buildServerPath: '',
+      },
+    ];
+
+    expect(() => findPage('/%E0%A4%A', routes)).not.toThrow();
+    expect(findPage('/%E0%A4%A', routes)).toBeNull();
+    expect(findPage('/docs', routes)).toBeNull();
+    expect(findPage('/docs/intro', routes)?.path).toBe('/docs/intro.tsx');
+  });
 });

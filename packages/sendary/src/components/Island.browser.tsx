@@ -75,11 +75,18 @@ export function Island({ hydrate = 'visible', children }: IslandProps) {
   const childrenRef = useRef(children);
   childrenRef.current = children;
 
-  const existing =
+  const serverHTMLRef = useRef<string | undefined>(undefined);
+  if (
+    serverHTMLRef.current === undefined &&
+    !hydratedRef.current &&
     typeof document !== 'undefined'
-      ? document.querySelector<HTMLDivElement>(`[data-sendary-island-id="${id.current}"]`)
-      : null;
-  const serverHTML = existing?.innerHTML;
+  ) {
+    const existing = document.querySelector<HTMLDivElement>(
+      `[data-sendary-island-id="${id.current}"]`,
+    );
+    serverHTMLRef.current = existing?.innerHTML;
+  }
+  const serverHTML = serverHTMLRef.current;
 
   useEffect(() => {
     const element = elementRef.current;

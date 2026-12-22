@@ -98,10 +98,14 @@ export function Island({ hydrate = 'visible', children }: IslandProps) {
     );
   }
 
-  const existing = document.querySelector<HTMLDivElement>(
-    `[data-sendary-island-id="${id.current}"]`,
-  );
-  const serverHTML = existing?.innerHTML;
+  const serverHTMLRef = useRef<string | undefined>(undefined);
+  if (serverHTMLRef.current === undefined && !hydratedRef.current) {
+    const existing = document.querySelector<HTMLDivElement>(
+      `[data-sendary-island-id="${id.current}"]`,
+    );
+    serverHTMLRef.current = existing?.innerHTML;
+  }
+  const serverHTML = serverHTMLRef.current;
 
   useEffect(() => {
     const element = elementRef.current;

@@ -24,6 +24,28 @@ type AnchorBaseProps = Omit<React.ComponentPropsWithoutRef<'a'>, 'href' | 'onCli
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void | Promise<void>;
 };
 
+let sharedViewportObserver: IntersectionObserver | null = null;
+const viewportCallbacks = new WeakMap<Element, () => void>();
+
+function getViewportObserver(): IntersectionObserver | null {
+  if (typeof IntersectionObserver === 'undefined') return null;
+  if (!sharedViewportObserver) {
+    sharedViewportObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const cb = viewportCallbacks.get(entry.target);
+          viewportCallbacks.delete(entry.target);
+          sharedViewportObserver?.unobserve(entry.target);
+          cb?.();
+        }
+      },
+      { rootMargin: '200px' },
+    );
+  }
+  return sharedViewportObserver;
+}
+
 function isExternal(url: string): boolean {
   try {
     const target = new URL(url, window.location.href);
@@ -74,12 +96,9 @@ export function Link({
     }
   };
 
-  let observer: IntersectionObserver | null = null;
   const attachRef =
     strategy === 'viewport' || strategy === 'eager'
       ? (el: HTMLAnchorElement | null) => {
-          observer?.disconnect();
-          observer = null;
           if (!el || isExternal(href)) return;
 
           if (strategy === 'eager') {
@@ -87,21 +106,13 @@ export function Link({
             return;
           }
 
-          if (typeof IntersectionObserver === 'undefined') {
+          const observer = getViewportObserver();
+          if (!observer) {
             triggerPrefetch();
             return;
           }
 
-          observer = new IntersectionObserver(
-            (entries) => {
-              if (entries.some((entry) => entry.isIntersecting)) {
-                observer?.disconnect();
-                observer = null;
-                triggerPrefetch();
-              }
-            },
-            { rootMargin: '200px' },
-          );
+          viewportCallbacks.set(el, triggerPrefetch);
           observer.observe(el);
         }
       : undefined;

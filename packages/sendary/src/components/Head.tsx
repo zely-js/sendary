@@ -215,8 +215,10 @@ export function Head({ children }: { children: ReactElement | ReactElement[] }) 
     return null;
   }
 
+  const elements = flattenElements(children);
+  const headSignature = elements.map(serializeHeadElement).join('');
+
   useEffect(() => {
-    const elements = flattenElements(children);
     const addedNodes: HTMLElement[] = [];
 
     for (const el of elements) {
@@ -269,7 +271,7 @@ export function Head({ children }: { children: ReactElement | ReactElement[] }) 
         }
       }
     };
-  }, [children]);
+  }, [headSignature]);
 
   return null;
 }

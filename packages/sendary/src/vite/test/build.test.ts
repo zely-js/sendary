@@ -97,6 +97,25 @@ describe('serverRendering', () => {
     expect(html).toContain('\\u003c/script\\u003e');
     expect(html).not.toContain('</script><script>alert(1)</script>');
   });
+
+  it("preserves literal $, $&, and $' sequences in SSR-rendered HTML", () => {
+    function DollarPage() {
+      return React.createElement('p', null, "Price: $$100 $& $' $`");
+    }
+
+    const html = serverRendering(DollarPage, {
+      Layout: ({ children }: any) => children,
+      props: { props: {} },
+      template: '<html><head></head><body><div id="_app"></div></body></html>',
+      cssFiles: [],
+      staticManifest: {},
+      path: '/',
+      scripts: [],
+    });
+
+    expect(html).toContain('Price: $$100 $&amp; $&#x27; $`');
+    expect(html.match(/<\/body>/g)).toHaveLength(1);
+  });
 });
 
 describe('collectCssFiles', () => {

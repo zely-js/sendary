@@ -5,7 +5,7 @@ import React from 'react';
 import { isSamePathClient, removeExtension } from '~/utils/clientPath';
 import { normalizeRouteKey } from '~/utils/url';
 import { matchUrlToRoute } from '~/utils/params';
-import { findPage as findPageDev } from '~/utils/find';
+import { findPage as findPageDev, getRouteScore } from '~/utils/find';
 import { DefaultLayout } from './components/_layout';
 import { DefaultError } from './components/_error';
 
@@ -20,7 +20,9 @@ function getSSRData(): { pathname?: string; params?: Record<string, any> } | und
 }
 
 function getBaseUrl(): string {
-  const raw = (import.meta as any).env?.BASE_URL || '/';
+  const raw =
+    (globalThis as any).__SENDARY_BASE_URL__ ??
+    ((import.meta as any).env?.BASE_URL || '/');
   if (!raw || raw === '/' || raw === './') return '/';
   const cleaned = raw.replace(/^\/+|\/+$/g, '');
   return cleaned ? `/${cleaned}/` : '/';
@@ -415,7 +417,7 @@ export function useParams() {
     return getSSRData()?.params || {};
   }
 
-  const location = usePathname();
+  const location = stripBase(usePathname());
   const page = window._sendary_router.findPage(location);
 
   if (!page) {
@@ -475,7 +477,7 @@ export class Router {
 
   constructor(routes: PageManifest[], ssrCacheConfig?: SSRCacheConfig) {
     this.hook = new EventTarget();
-    this.routes = routes;
+    this.routes = [...routes].sort((a, b) => getRouteScore(b) - getRouteScore(a));
     this.ssrCacheConfig = resolveSSRCacheConfig(ssrCacheConfig);
 
     const inlineData = readInlinePageData();
@@ -948,6 +950,10 @@ export class Router {
     this.error = pages['[error]'] ? await pages['[error]']() : { _page: DefaultError };
 
     return this.error;
+  }
+
+  stripBase(url: string) {
+    return stripBase(url);
   }
 
   findPage(url: string) {

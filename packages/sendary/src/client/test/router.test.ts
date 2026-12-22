@@ -721,6 +721,39 @@ describe('client router navigation (IMP-02)', () => {
     expect(secondMod.router).toBe(firstRouter);
     expect((global as any).window._sendary_router).toBe(firstRouter);
   });
+
+  it('strips configured BASE_URL in router.stripBase and useParams()', async () => {
+    (globalThis as any).__SENDARY_BASE_URL__ = '/docs/';
+    delete (global as any).window._sendary_router;
+
+    try {
+      mockManifest.push({
+        path: '/users/[id].tsx',
+        originalPath: '/users/[id].tsx',
+        regexp: /^\/users\/([^/]+)\/?$/,
+        params: ['id'],
+        buildPath: 'client/users/[id].js',
+        buildServerPath: 'server/users/[id].mjs',
+      });
+
+      currentPath = '/docs/users/42';
+      const { router, useParams } = await import('../router');
+
+      expect(router.stripBase('/docs/users/42')).toBe('/users/42');
+      expect(router.findPage('/docs/users/42')?.path).toBe('/users/[id].tsx');
+
+      const React = await import('react');
+      const { renderToString } = await import('react-dom/server');
+      function Probe() {
+        const params = useParams();
+        return React.createElement('div', null, params.id);
+      }
+      const html = renderToString(React.createElement(Probe));
+      expect(html).toContain('42');
+    } finally {
+      delete (globalThis as any).__SENDARY_BASE_URL__;
+    }
+  });
 });
 
 describe('client router SSR context fallback', () => {

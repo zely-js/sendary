@@ -26,7 +26,35 @@ export default function Page({ props }: any) {
     expect(result.stripped).toBe(true);
     expect(result.code).not.toContain('getStaticParams');
     expect(result.code).not.toContain('getStaticProps');
+    expect(result.code).not.toContain('node:fs');
     expect(result.code).toContain('export default function Page');
+  });
+
+  it('prunes server-only imports, keeps side-effect imports, and handles multi-declarator exports', async () => {
+    const source = `
+import './page.css';
+import { queryDb } from '../lib/db';
+import { formatTitle } from '../lib/format';
+
+export const dynamic = true, clientFlag = 'v1';
+
+export async function getServerSideProps() {
+  return { items: await queryDb() };
+}
+
+export default function Page({ props }: any) {
+  return <div>{formatTitle(props.title)}-{clientFlag}</div>;
+}
+`;
+
+    const result = await stripServerExports(source, 'page.tsx');
+    expect(result.stripped).toBe(true);
+    expect(result.code).toContain("import './page.css'");
+    expect(result.code).toContain("import { formatTitle } from '../lib/format'");
+    expect(result.code).not.toContain('queryDb');
+    expect(result.code).not.toContain('getServerSideProps');
+    expect(result.code).not.toContain('dynamic');
+    expect(result.code).toContain("export const clientFlag = 'v1';");
   });
 
   it('normalizes both object and array Vite resolve.alias forms', () => {

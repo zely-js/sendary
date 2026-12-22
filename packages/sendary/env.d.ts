@@ -208,6 +208,11 @@ declare module '$sendary-router' {
     findPage(url: string): PageManifest | null;
 
     /**
+     * Strip configured Vite `BASE_URL` prefix from a pathname.
+     */
+    stripBase?(url: string): string;
+
+    /**
      * Load the layout, error page, page module, and static data for a URL.
      */
     goto(

@@ -327,7 +327,10 @@ export const serverRendering = (
     return `<head${attributes}>${insert.join('')}\n${cleanedInner}</head>`;
   });
 
-  return template.replace('<div id="_app"></div>', `<div id="_app">${string}</div>`);
+  return template.replace(
+    '<div id="_app"></div>',
+    () => `<div id="_app">${string}</div>`,
+  );
 };
 
 /**
@@ -458,10 +461,6 @@ export async function createStaticHTML(
         data,
         'An error occurred while generating HTML file. - Static params function must return array.',
       );
-    }
-
-    if (!paramsList && pageName.startsWith('[') && pageName.endsWith(']')) {
-      continue;
     }
 
     const compiledFile = relative(process.cwd(), page.client).replace(/\\/g, '/');

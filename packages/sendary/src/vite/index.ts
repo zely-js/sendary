@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
 import { ConfigEnv, loadEnv, Plugin } from 'vite';
@@ -18,22 +17,16 @@ import {
   CompiledRouteEntry,
 } from '~/core/routing';
 import { compileApiRouteBatch, compilePageBatch } from '~/compiler';
-import { matchUrlToRoute } from '~/utils/params';
-import {
-  PAGE_SERVER_SIDE_DATA_FUNCTION,
-  PAGE_STATIC_DATA_FUNCTION,
-  PAGE_STATIC_PARAMS_FUNCTION,
-} from '~/compiler/constants';
 import { isApiFile, isPageFile, scanDirectory } from '~/utils/fs';
-import { encodeJSON, normalizeRouteKey } from '~/utils/url';
+import { normalizeRouteKey } from '~/utils/url';
 import { convertToRegex, isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { findMatchingRoute, findPage as findPageDev } from '~/utils/find';
 import { ApiRouteManifest, dispatchApiRoute, extractApiHandlers } from '~/ssr/handler';
 import { nodeRequestToFetchRequest, writeFetchResponseToNode } from '~/ssr/adapters';
 
 import { sendaryBuild, SharedBuildState } from './build';
+import { createPageDataMiddleware } from './dev/page-data';
 import { sendaryImagePlugin } from './image-plugin';
-import { isNotFoundResult, isRedirectResult, ServerModule } from './type';
 import { changeExtension, isSamePath, normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
 import {
@@ -41,7 +34,6 @@ import {
   NormalizedAlias,
   stripServerExports,
 } from '~/compiler/vite-transform';
-import { debug } from '~/logger';
 
 const manifestModuleId = '$sendary-manifest';
 const resolvedManifestModuleId = '\0' + manifestModuleId;
@@ -777,139 +769,10 @@ export function sendary(options?: BaseConfig): Plugin[] {
             }
           });
 
-          server.middlewares.use('/.sendary/__page_data', async (req, res) => {
-            const url = new URL(req.url, 'http://localhost');
-            const page = url.searchParams.get('page') || '/';
-
-            debug(`Requested "${page}"`);
-
-            if (page === '$IS_CONNECTED$') {
-              return res.end(JSON.stringify({ connected: true }));
-            }
-
-            const clientURL = new URL(page, 'http://localhost');
-
-            const pageManifest = findPage(clientURL.pathname);
-            const routeKey = normalizeRouteKey(clientURL.pathname);
-
-            res.setHeader('Content-Type', 'application/json');
-
-            if (!pageManifest?.buildServerPath)
-              return res.end(JSON.stringify({ props: {}, status: 404 }));
-
-            try {
-              const moduleUrl = pathToFileURL(pageManifest.buildServerPath).href;
-              const serverModule: ServerModule = await import(
-                `${moduleUrl}?v=${Date.now()}`
-              );
-
-              const params = matchUrlToRoute(clientURL.pathname, {
-                regex: pageManifest.regexp,
-                params: pageManifest.params,
-                catchAllParams: pageManifest.catchAllParams,
-                optionalCatchAllParams: pageManifest.optionalCatchAllParams,
-              });
-
-              let data: any = {};
-
-              if (serverModule[PAGE_SERVER_SIDE_DATA_FUNCTION]) {
-                const protocol = (req.socket as any)?.encrypted ? 'https' : 'http';
-                const host = req.headers.host || 'localhost';
-                const headers = new Headers();
-                for (const [k, v] of Object.entries(req.headers)) {
-                  if (Array.isArray(v)) {
-                    for (const item of v) headers.append(k, item);
-                  } else if (v !== undefined) {
-                    headers.set(k, v);
-                  }
-                }
-                const request = new Request(
-                  `${protocol}://${host}${clientURL.pathname}${clientURL.search}`,
-                  {
-                    method: req.method || 'GET',
-                    headers,
-                  },
-                );
-
-                const responseHeaders = new Headers();
-                data = await serverModule[PAGE_SERVER_SIDE_DATA_FUNCTION]({
-                  request,
-                  params: params ?? {},
-                  pathname: routeKey,
-                  query: clientURL.searchParams,
-                  headers,
-                  isDataRequest: true,
-                  responseHeaders,
-                });
-
-                responseHeaders.forEach((value, key) => {
-                  res.setHeader(key, value);
-                });
-
-                if (isNotFoundResult(data)) {
-                  return res.end(JSON.stringify({ props: {}, status: 404 }));
-                }
-
-                if (isRedirectResult(data)) {
-                  return res.end(
-                    JSON.stringify({
-                      props: {},
-                      status: data.redirect.status ?? 307,
-                      redirect: data.redirect.destination,
-                    }),
-                  );
-                }
-
-                return res.end(JSON.stringify({ props: data ?? {}, status: 200 }));
-              }
-
-              if (serverModule[PAGE_STATIC_PARAMS_FUNCTION]) {
-                const availableParams = await serverModule[PAGE_STATIC_PARAMS_FUNCTION]();
-
-                const valid = availableParams.some((allowedParams) =>
-                  isDeepStrictEqual(encodeJSON(allowedParams), params),
-                );
-
-                if (!valid) {
-                  return res.end(JSON.stringify({ props: {}, status: 404 }));
-                }
-              }
-
-              if (serverModule[PAGE_STATIC_DATA_FUNCTION]) {
-                data = await serverModule[PAGE_STATIC_DATA_FUNCTION]({
-                  params: params ?? {},
-                  pathname: routeKey,
-                  mode: 'development',
-                });
-
-                if (isNotFoundResult(data)) {
-                  return res.end(JSON.stringify({ props: {}, status: 404 }));
-                }
-
-                if (isRedirectResult(data)) {
-                  return res.end(
-                    JSON.stringify({
-                      props: {},
-                      status: data.redirect.status ?? 307,
-                      redirect: data.redirect.destination,
-                    }),
-                  );
-                }
-              }
-              res.end(JSON.stringify({ props: data, status: 200 }));
-              debug(`Request ended "${page}"`);
-            } catch (e) {
-              console.error(e);
-              res.end(
-                JSON.stringify({
-                  message: 'Internal Server Error',
-                  detail: e instanceof Error ? e.message : String(e),
-                  stack: e instanceof Error ? e.stack : undefined,
-                  status: 500,
-                }),
-              );
-            }
-          });
+          server.middlewares.use(
+            '/.sendary/__page_data',
+            createPageDataMiddleware(findPage),
+          );
         }
       },
 

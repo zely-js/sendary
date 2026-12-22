@@ -244,122 +244,134 @@ export function sendaryBuild(
       generatePageMap(bundle);
     },
 
+    async buildEnd(err) {
+      if (err && vite) {
+        await vite.close();
+        vite = undefined as any;
+      }
+    },
+
     async writeBundle() {
       const { outDir } = viteConfig.build;
       const compileOutDir = compilerOptions.outdir ?? join(process.cwd(), '.sendary');
-      const indexHTML = injectPageMap(
-        readFileSync(join(outDir, 'index.html')).toString(),
-      );
+      try {
+        const indexHTML = injectPageMap(
+          readFileSync(join(outDir, 'index.html')).toString(),
+        );
 
-      // Recompile client modules with asset imports ignored for Node SSR evaluation
-      const ssrPages = await compilePages(
-        {
+        // Recompile client modules with asset imports ignored for Node SSR evaluation
+        const ssrPages = await compilePages(
+          {
+            ...compilerOptions,
+            sourcemap: false,
+            outdir: compileOutDir,
+          },
+          true,
+          'client',
+        );
+        for (const key of Object.keys(ssrPages)) {
+          if (pages[key]?.server) {
+            ssrPages[key].server = pages[key].server;
+          }
+        }
+
+        const manifestPath = join(outDir, '.vite/manifest.json');
+        const manifest: Manifest = JSON.parse(readFileSync(manifestPath).toString());
+
+        const renderedRoutes = await createStaticHTML(
+          ssrPages,
+          viteConfig.build.outDir,
+          vite,
+          indexHTML,
+          manifest,
+          staticManifest,
+          {
+            paramsCache,
+            concurrency: compilerOptions.buildConcurrency,
+            base: viteConfig.base,
+            trailingSlash: baseConfig.trailingSlash,
+            notFoundRoutes,
+            redirects,
+            onRoutesResolved: baseConfig.onRoutesResolved,
+            onPageRendered: baseConfig.onPageRendered,
+          },
+        );
+
+        const apiRoutes = await compileApiRoutes({
           ...compilerOptions,
           sourcemap: false,
           outdir: compileOutDir,
-        },
-        true,
-        'client',
-      );
-      for (const key of Object.keys(ssrPages)) {
-        if (pages[key]?.server) {
-          ssrPages[key].server = pages[key].server;
+        });
+
+        const serverBuild = await createServerBuild(
+          pages,
+          outDir,
+          indexHTML,
+          manifest,
+          compilerOptions,
+          {
+            base: viteConfig.base,
+            compileOutDir,
+            adapter: baseConfig.adapter,
+            serverOutDir: baseConfig.serverOutDir,
+            serverHeaders: baseConfig.serverHeaders,
+            vercel: baseConfig.vercel,
+            apiRoutes,
+          },
+        );
+
+        const isRootSsr = serverBuild?.routes.some(
+          (route) => route === '/' || /^\/index\.[^/]+$/.test(route),
+        );
+        if (isRootSsr) {
+          rmSync(join(outDir, 'index.html'), { force: true });
         }
-      }
 
-      const manifestPath = join(outDir, '.vite/manifest.json');
-      const manifest: Manifest = JSON.parse(readFileSync(manifestPath).toString());
-
-      const renderedRoutes = await createStaticHTML(
-        ssrPages,
-        viteConfig.build.outDir,
-        vite,
-        indexHTML,
-        manifest,
-        staticManifest,
-        {
-          paramsCache,
-          concurrency: compilerOptions.buildConcurrency,
+        await writeSeoFiles(outDir, renderedRoutes, {
+          site: baseConfig.site,
           base: viteConfig.base,
           trailingSlash: baseConfig.trailingSlash,
-          notFoundRoutes,
-          redirects,
-          onRoutesResolved: baseConfig.onRoutesResolved,
-          onPageRendered: baseConfig.onPageRendered,
-        },
-      );
-
-      const apiRoutes = await compileApiRoutes({
-        ...compilerOptions,
-        sourcemap: false,
-        outdir: compileOutDir,
-      });
-
-      const serverBuild = await createServerBuild(
-        pages,
-        outDir,
-        indexHTML,
-        manifest,
-        compilerOptions,
-        {
-          base: viteConfig.base,
-          compileOutDir,
-          adapter: baseConfig.adapter,
-          serverOutDir: baseConfig.serverOutDir,
-          serverHeaders: baseConfig.serverHeaders,
-          vercel: baseConfig.vercel,
-          apiRoutes,
-        },
-      );
-
-      const isRootSsr = serverBuild?.routes.some(
-        (route) => route === '/' || /^\/index\.[^/]+$/.test(route),
-      );
-      if (isRootSsr) {
-        rmSync(join(outDir, 'index.html'), { force: true });
-      }
-
-      await writeSeoFiles(outDir, renderedRoutes, {
-        site: baseConfig.site,
-        base: viteConfig.base,
-        trailingSlash: baseConfig.trailingSlash,
-        sitemap: baseConfig.sitemap,
-        robots: baseConfig.robots,
-      });
-
-      if (baseConfig.onBuildEnd) {
-        await baseConfig.onBuildEnd({
-          outDir,
-          routes: renderedRoutes,
-          ssrRoutes: serverBuild?.routes ?? [],
-          apiRoutes: serverBuild?.apiRoutes ?? [],
-          serverOutDir: serverBuild?.outDir,
-          serverEntry: serverBuild?.entryFile,
-          serverFile: serverBuild?.serverFile,
-          staticManifest,
+          sitemap: baseConfig.sitemap,
+          robots: baseConfig.robots,
         });
-      }
 
-      await vite.close();
-
-      rmSync(join(outDir, 'manifest.js'), { recursive: true, force: true });
-      rmSync(join(outDir, 'client.js'), { recursive: true, force: true });
-      if (!serverBuild) {
-        rmSync(join(outDir, 'server'), { recursive: true, force: true });
-      }
-      rmSync(join(outDir, 'client'), { recursive: true, force: true });
-
-      if (process.env.BUILD_SUMMARY) {
-        console.log(
-          createBuildSummary(
+        if (baseConfig.onBuildEnd) {
+          await baseConfig.onBuildEnd({
             outDir,
+            routes: renderedRoutes,
+            ssrRoutes: serverBuild?.routes ?? [],
+            apiRoutes: serverBuild?.apiRoutes ?? [],
+            serverOutDir: serverBuild?.outDir,
+            serverEntry: serverBuild?.entryFile,
+            serverFile: serverBuild?.serverFile,
             staticManifest,
-            serverBuild?.routes ?? [],
-            serverBuild?.apiRoutes ?? [],
-          ),
-        );
+          });
+        }
+
+        rmSync(join(outDir, 'manifest.js'), { recursive: true, force: true });
+        rmSync(join(outDir, 'client.js'), { recursive: true, force: true });
+        if (!serverBuild) {
+          rmSync(join(outDir, 'server'), { recursive: true, force: true });
+        }
+        rmSync(join(outDir, 'client'), { recursive: true, force: true });
+
+        if (process.env.BUILD_SUMMARY) {
+          console.log(
+            createBuildSummary(
+              outDir,
+              staticManifest,
+              serverBuild?.routes ?? [],
+              serverBuild?.apiRoutes ?? [],
+            ),
+          );
+        }
+        console.log();
+      } finally {
+        if (vite) {
+          await vite.close();
+          vite = undefined as any;
+        }
       }
-      console.log();
     },
   };
 }

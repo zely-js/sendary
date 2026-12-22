@@ -74,17 +74,13 @@ function parseScalar(raw: string): any {
  */
 export function parseFrontmatter(source: string): FrontmatterResult {
   const normalized = source.replace(/\r\n/g, '\n');
-  if (!normalized.startsWith('---\n')) {
+  const match = normalized.match(/^---\n([\s\S]*?\n)?---(?:\n|$)/);
+  if (!match) {
     return { data: {}, body: normalized };
   }
 
-  const endIndex = normalized.indexOf('\n---', 4);
-  if (endIndex === -1) {
-    return { data: {}, body: normalized };
-  }
-
-  const rawFrontmatter = normalized.slice(4, endIndex);
-  const body = normalized.slice(endIndex + 4).replace(/^\n+/, '');
+  const rawFrontmatter = match[1] ?? '';
+  const body = normalized.slice(match[0].length).replace(/^\n+/, '');
   const data: Record<string, any> = {};
 
   let currentArrayKey: string | null = null;
@@ -124,14 +120,36 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function sanitizeUrl(url: string): string {
+  const trimmed = url.trim();
+  const schemeMatch = trimmed.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https' && scheme !== 'mailto') {
+      return '#';
+    }
+  }
+  return trimmed;
+}
+
 function renderInline(text: string): string {
-  let out = escapeHtml(text);
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
-  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" />');
-  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+  const codeSpans: string[] = [];
+  let out = escapeHtml(text).replace(/`([^`]+)`/g, (_match, code) => {
+    const token = `%%SENDARY_CODE_${codeSpans.length}%%`;
+    codeSpans.push(`<code>${code}</code>`);
+    return token;
+  });
+
+  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, alt, src) => {
+    return `<img src="${sanitizeUrl(src)}" alt="${alt}" />`;
+  });
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, label, href) => {
+    return `<a href="${sanitizeUrl(href)}">${label}</a>`;
+  });
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  return out;
+
+  return out.replace(/%%SENDARY_CODE_(\d+)%%/g, (_m, idx) => codeSpans[Number(idx)]);
 }
 
 /**
@@ -213,6 +231,11 @@ export function renderMarkdownToHtml(markdown: string): string {
 
     closeList();
     html.push(`<p>${renderInline(trimmed)}</p>`);
+  }
+
+  if (inCodeBlock) {
+    const cls = codeLang ? ` class="language-${escapeHtml(codeLang)}"` : '';
+    html.push(`<pre><code${cls}>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
   }
 
   closeList();

@@ -114,4 +114,26 @@ Draft body.
     expect(entry?.data.title).toBe('Guide Intro');
     expect(getEntry(blog, 'missing', { cwd: tempDir })).toBeNull();
   });
+
+  it('handles empty frontmatter, inline code asterisks, unclosed code fences, and unsafe URLs', () => {
+    const emptyFm = parseFrontmatter('---\n---\n\nHello');
+    expect(emptyFm.data).toEqual({});
+    expect(emptyFm.body).toBe('Hello');
+
+    const md = [
+      'Inline `*keep*` and **bold**.',
+      '',
+      'Click [bad](javascript:alert(1)) or [ok](https://example.com).',
+      '',
+      '```js',
+      'const a = 1;',
+    ].join('\n');
+
+    const html = renderMarkdownToHtml(md);
+    expect(html).toContain('<code>*keep*</code>');
+    expect(html).toContain('<strong>bold</strong>');
+    expect(html).toContain('<a href="#">bad</a>');
+    expect(html).toContain('<a href="https://example.com">ok</a>');
+    expect(html).toContain('<pre><code class="language-js">const a = 1;</code></pre>');
+  });
 });

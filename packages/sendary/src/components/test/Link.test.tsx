@@ -240,4 +240,39 @@ describe('<Link /> Client Navigation', () => {
     });
     expect(preventDefault).not.toHaveBeenCalled();
   });
+
+  it('uses a single shared IntersectionObserver for viewport prefetching across re-renders', () => {
+    const observeMock = vi.fn();
+    const unobserveMock = vi.fn();
+    let observerCtorCount = 0;
+
+    (global as any).IntersectionObserver = vi.fn(() => {
+      observerCtorCount += 1;
+      return {
+        observe: observeMock,
+        unobserve: unobserveMock,
+        disconnect: vi.fn(),
+      };
+    });
+
+    try {
+      mockSendaryRouter.findPage.mockReturnValue({
+        path: '/about.tsx',
+        regexp: /^\/about$/,
+        params: [],
+      });
+
+      const fakeEl = {} as HTMLAnchorElement;
+      const el1 = Link({ href: '/about', prefetch: 'viewport', children: 'About' });
+      const el2 = Link({ href: '/about', prefetch: 'viewport', children: 'About' });
+
+      el1.props.ref(fakeEl);
+      el2.props.ref(fakeEl);
+
+      expect(observerCtorCount).toBe(1);
+      expect(observeMock).toHaveBeenCalledTimes(2);
+    } finally {
+      delete (global as any).IntersectionObserver;
+    }
+  });
 });
