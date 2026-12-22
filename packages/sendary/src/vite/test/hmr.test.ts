@@ -533,6 +533,7 @@ describe('sendary dev HMR', () => {
       expect(clientFromVirtual?.id).toBe('\0$sendary-router');
       expect(ssrFromSubpath?.id).toBe('\0$sendary-router');
       expect(server.config.optimizeDeps.exclude).toContain('sendary/router');
+      expect(server.config.ssr.noExternal).toContain('sendary');
     } finally {
       await server.close();
     }

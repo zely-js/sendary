@@ -307,6 +307,7 @@ export function sendaryBuild(
           adapter: baseConfig.adapter,
           serverOutDir: baseConfig.serverOutDir,
           serverHeaders: baseConfig.serverHeaders,
+          vercel: baseConfig.vercel,
           apiRoutes,
         },
       );

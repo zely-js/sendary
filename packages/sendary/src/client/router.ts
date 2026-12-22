@@ -1012,10 +1012,14 @@ export class Router {
   }
 }
 
-export const router = new Router(
-  sendaryManifest.PAGES_MANIFEST,
-  sendaryManifest.SSR_CACHE_CONFIG,
-);
+const existingBrowserRouter =
+  !isServerSide && (window as any)._sendary_router
+    ? ((window as any)._sendary_router as unknown as Router)
+    : null;
+
+export const router: Router =
+  existingBrowserRouter ??
+  new Router(sendaryManifest.PAGES_MANIFEST, sendaryManifest.SSR_CACHE_CONFIG);
 
 export function preloadAllPages() {
   if (!isServerSide) {
@@ -1023,7 +1027,7 @@ export function preloadAllPages() {
   }
 }
 
-if (!isServerSide) {
+if (!isServerSide && !existingBrowserRouter) {
   historyStore.setPopStateHandler((href) => {
     void router.handlePopState(href);
   });

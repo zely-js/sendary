@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import react from '@vitejs/plugin-react';
 import { build, createServer } from 'vite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   defineStaticProps,
@@ -662,26 +662,44 @@ export default function Home({ props }: any) {
     expect(workerRes.status).toBe(200);
     expect(await workerRes.text()).toContain('Adapter:');
 
-    // Vercel adapter + serverHeaders + no conflicting dist/index.html when / is SSR
-    await build({
-      configFile: false,
-      root: fixtureDir,
-      logLevel: 'silent',
-      plugins: [
-        react(),
-        ...sendary({
-          adapter: 'vercel',
-          serverOutDir: join(outDir, 'server-vercel'),
-          serverHeaders: {
-            'Cache-Control': 'private, no-store',
-            Vary: 'Cookie',
-          },
-        }),
-      ],
-    });
+    // Vercel adapter + serverHeaders + auto api/ssr.mjs + vercel.json rewrite check + no conflicting dist/index.html
+    await writeFile(
+      join(fixtureDir, 'vercel.json'),
+      JSON.stringify({ rewrites: [{ source: '/', destination: '/api/ssr' }] }),
+    );
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await build({
+        configFile: false,
+        root: fixtureDir,
+        logLevel: 'silent',
+        plugins: [
+          react(),
+          ...sendary({
+            adapter: 'vercel',
+            serverOutDir: join(outDir, 'server-vercel'),
+            serverHeaders: {
+              'Cache-Control': 'private, no-store',
+              Vary: 'Cookie',
+            },
+            vercel: { entry: true },
+          }),
+        ],
+      });
+      expect(
+        warnSpy.mock.calls.some((args) => String(args[0]).includes('/_sendary/data')),
+      ).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
     const vercelPath = join(outDir, 'server-vercel', 'vercel.mjs');
     expect(existsSync(vercelPath)).toBe(true);
     expect(readFileSync(vercelPath, 'utf-8')).toContain('createVercelAdapter');
+    const apiEntryPath = join(fixtureDir, 'api', 'ssr.mjs');
+    expect(existsSync(apiEntryPath)).toBe(true);
+    expect(readFileSync(apiEntryPath, 'utf-8')).toContain(
+      'export const GET = adapter.GET',
+    );
     expect(existsSync(join(outDir, 'index.html'))).toBe(false);
     const vercelManifest = JSON.parse(
       readFileSync(join(outDir, 'server-vercel', 'manifest.json'), 'utf-8'),

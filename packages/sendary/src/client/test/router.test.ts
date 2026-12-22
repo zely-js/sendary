@@ -710,6 +710,17 @@ describe('client router navigation (IMP-02)', () => {
     expect(listener).toHaveBeenCalledTimes(1);
     unsub();
   });
+
+  it('reuses existing window._sendary_router singleton instead of creating a duplicate instance', async () => {
+    const firstMod = await import('../router');
+    const firstRouter = firstMod.router;
+    expect((global as any).window._sendary_router).toBe(firstRouter);
+
+    vi.resetModules();
+    const secondMod = await import('../router');
+    expect(secondMod.router).toBe(firstRouter);
+    expect((global as any).window._sendary_router).toBe(firstRouter);
+  });
 });
 
 describe('client router SSR context fallback', () => {

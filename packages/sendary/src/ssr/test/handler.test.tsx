@@ -10,6 +10,7 @@ import {
   createNodeAdapter,
   createVercelAdapter,
   createVercelRewrites,
+  findMissingVercelRewrites,
 } from '../adapters';
 
 describe('Hybrid SSR Fetch handler and deployment adapters (FEAT-11)', () => {
@@ -282,5 +283,17 @@ describe('Hybrid SSR Fetch handler and deployment adapters (FEAT-11)', () => {
       { source: '/docs/:slug*', destination: '/api/ssr' },
       { source: '/api/health', destination: '/api/ssr' },
     ]);
+
+    expect(
+      findMissingVercelRewrites(
+        {
+          rewrites: [
+            { source: '/', destination: '/api/ssr' },
+            { source: '/_sendary/data', destination: '/api/ssr' },
+          ],
+        },
+        createVercelRewrites(['/index.tsx', '/c/[id].tsx']),
+      ),
+    ).toEqual([{ source: '/c/:id', destination: '/api/ssr' }]);
   });
 });

@@ -2,6 +2,22 @@ export type TrailingSlashPolicy = 'always' | 'never' | 'preserve';
 
 export type BuiltinServerAdapter = 'node' | 'cloudflare' | 'vercel' | 'netlify' | 'none';
 
+export interface VercelAdapterOptions {
+  /**
+   * Auto-emit a Vercel Serverless Function wrapper entrypoint (e.g. `'api/ssr.mjs'`)
+   * re-exporting the generated `dist/server/vercel.mjs` handlers.
+   * Pass `true` to write `'api/ssr.mjs'`, or a custom relative/absolute file path.
+   * @default false
+   */
+  entry?: boolean | string;
+  /**
+   * Warn during `vite build` when `vercel.json` `rewrites` are missing any generated
+   * SSR, API, or `/_sendary/data` routes.
+   * @default true (when `adapter: 'vercel'`)
+   */
+  checkRewrites?: boolean;
+}
+
 export interface CustomServerAdapterContext {
   entryImport: string;
   outDir: string;
@@ -145,6 +161,10 @@ export interface BaseConfig {
    * (e.g. `Cache-Control`, `Vary`, security headers).
    */
   serverHeaders?: Record<string, string>;
+  /**
+   * Extra options for `adapter: 'vercel'` (auto-emitting `api/ssr.mjs` and validating `vercel.json` rewrites).
+   */
+  vercel?: VercelAdapterOptions;
   /**
    * Controls automatic background preloading of page chunks in the browser.
    * - `'idle'`: preload all page chunks via `requestIdleCallback` after initial hydration.

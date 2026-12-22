@@ -348,6 +348,20 @@ export function sendary(options?: BaseConfig): Plugin[] {
           ...(config.optimizeDeps.exclude ?? []),
           'sendary/router',
         ];
+
+        config.ssr ??= {};
+        if (config.ssr.noExternal !== true) {
+          const currentNoExternal = config.ssr.noExternal;
+          if (Array.isArray(currentNoExternal)) {
+            if (!currentNoExternal.includes('sendary')) {
+              config.ssr.noExternal = [...currentNoExternal, 'sendary'];
+            }
+          } else if (currentNoExternal) {
+            config.ssr.noExternal = [currentNoExternal, 'sendary'];
+          } else {
+            config.ssr.noExternal = ['sendary'];
+          }
+        }
       },
 
       configResolved(config) {

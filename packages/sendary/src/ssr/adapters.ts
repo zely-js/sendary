@@ -312,6 +312,24 @@ export function createVercelRewrites(
 }
 
 /**
+ * Returns any expected Vercel rewrite rules whose `source` is missing from a parsed `vercel.json` object.
+ */
+export function findMissingVercelRewrites(
+  vercelConfig:
+    | { rewrites?: Array<{ source?: string; destination?: string }> }
+    | null
+    | undefined,
+  expectedRewrites: VercelRewriteRule[],
+): VercelRewriteRule[] {
+  const configuredSources = new Set(
+    (vercelConfig?.rewrites ?? [])
+      .map((rule) => rule?.source)
+      .filter((source): source is string => typeof source === 'string'),
+  );
+  return expectedRewrites.filter((rule) => !configuredSources.has(rule.source));
+}
+
+/**
  * Adapts a Fetch-API Sendary handler for Vercel Edge / Serverless Functions.
  */
 export function createVercelAdapter(
