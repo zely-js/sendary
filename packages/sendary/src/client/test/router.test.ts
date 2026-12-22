@@ -2,10 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mockPages: Record<string, () => Promise<any>> = {};
 const mockManifest: any[] = [];
+let mockSSRCacheConfig: any = undefined;
 
 vi.mock('$sendary-manifest', () => ({
   get PAGES_MANIFEST() {
     return mockManifest;
+  },
+  get SSR_CACHE_CONFIG() {
+    return mockSSRCacheConfig;
   },
 }));
 
@@ -77,6 +81,7 @@ describe('client router navigation (IMP-02)', () => {
     };
 
     mockManifest.length = 0;
+    mockSSRCacheConfig = undefined;
     for (const k of Object.keys(mockPages)) delete mockPages[k];
   });
 
@@ -344,6 +349,315 @@ describe('client router navigation (IMP-02)', () => {
     await router.push('/users/1?tab=posts');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(router.data.get('/users/1')).toEqual({ props: { visit: 2 }, status: 200 });
+  });
+
+  it('caches SSR pages by pathname + query string within TTL and seeds initial inline hydration data', async () => {
+    mockSSRCacheConfig = { ttl: 10_000 };
+    mockManifest.push(
+      {
+        path: '/users/[id].tsx',
+        originalPath: '/users/[id].tsx',
+        regexp: /^\/users\/([^/]+)\/?$/,
+        params: ['id'],
+        buildPath: 'client/users/[id].js',
+        buildServerPath: 'server/users/[id].mjs',
+        renderMode: 'ssr',
+      },
+      {
+        path: '/about.tsx',
+        originalPath: '/about.tsx',
+        regexp: /^\/about$/,
+        params: [],
+        buildPath: 'client/about.js',
+        buildServerPath: 'server/about.mjs',
+      },
+    );
+    mockPages['/users/[id].tsx'] = async () => ({ _page: () => 'user' });
+    mockPages['/about.tsx'] = async () => ({ _page: () => 'about' });
+
+    let fetchCount = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      fetchCount += 1;
+      return {
+        json: async () => ({ props: { visit: fetchCount, url }, status: 200 }),
+      };
+    });
+    (global as any).fetch = fetchMock;
+
+    currentPath = '/users/1';
+    (global as any).document.getElementById = (id: string) =>
+      id === '__SENDARY_DATA__'
+        ? { textContent: JSON.stringify({ path: '/users/1', props: { visit: 0 } }) }
+        : null;
+
+    const { router } = await import('../router');
+
+    // Initial hydration seeds SSR cache for /users/1
+    await router.goto('http://localhost:3000/users/1');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(router.ssrCache.has('/users/1')).toBe(true);
+
+    // Navigate away and back to /users/1 -> served from SSR cache
+    await router.push('/about');
+    const fetchesAfterAbout = fetchMock.mock.calls.length;
+    await router.push('/users/1');
+    expect(fetchMock).toHaveBeenCalledTimes(fetchesAfterAbout);
+    expect(router.data.get('/users/1')).toEqual({ props: { visit: 0 } });
+
+    // Different query strings are cached independently
+    await router.push('/users/1?tab=activity');
+    expect(fetchMock).toHaveBeenCalledTimes(fetchesAfterAbout + 1);
+    const activityData = router.data.get('/users/1');
+
+    await router.push('/users/1?tab=posts');
+    expect(fetchMock).toHaveBeenCalledTimes(fetchesAfterAbout + 2);
+    const postsData = router.data.get('/users/1');
+    expect(postsData).not.toEqual(activityData);
+
+    // Returning to ?tab=activity hits cache and restores its props
+    await router.push('/users/1?tab=activity');
+    expect(fetchMock).toHaveBeenCalledTimes(fetchesAfterAbout + 2);
+    expect(router.data.get('/users/1')).toEqual(activityData);
+  });
+
+  it('expires SSR cache entries after TTL and evicts least-recently-used entries beyond maxEntries', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      mockSSRCacheConfig = { ttl: 5_000, maxEntries: 2 };
+      mockManifest.push({
+        path: '/users/[id].tsx',
+        originalPath: '/users/[id].tsx',
+        regexp: /^\/users\/([^/]+)\/?$/,
+        params: ['id'],
+        buildPath: 'client/users/[id].js',
+        buildServerPath: 'server/users/[id].mjs',
+        renderMode: 'ssr',
+      });
+      mockPages['/users/[id].tsx'] = async () => ({ _page: () => 'user' });
+
+      let fetchCount = 0;
+      const fetchMock = vi.fn(async () => {
+        fetchCount += 1;
+        return {
+          json: async () => ({ props: { visit: fetchCount }, status: 200 }),
+        };
+      });
+      (global as any).fetch = fetchMock;
+
+      const { router } = await import('../router');
+
+      await router.push('/users/1');
+      await router.push('/users/2');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // Access /users/1 to refresh its LRU recency before inserting /users/3
+      await router.push('/users/1');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // /users/3 evicts /users/2 (least recently used)
+      await router.push('/users/3');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(router.ssrCache.has('/users/1')).toBe(true);
+      expect(router.ssrCache.has('/users/2')).toBe(false);
+      expect(router.ssrCache.has('/users/3')).toBe(true);
+
+      // Advance past TTL -> /users/1 must refetch
+      vi.advanceTimersByTime(6_000);
+      await router.push('/users/1');
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(router.data.get('/users/1')).toEqual({ props: { visit: 4 }, status: 200 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports staleWhileRevalidate background refresh and notifies data subscribers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      mockSSRCacheConfig = { ttl: 1_000, staleWhileRevalidate: true };
+      mockManifest.push({
+        path: '/users/[id].tsx',
+        originalPath: '/users/[id].tsx',
+        regexp: /^\/users\/([^/]+)\/?$/,
+        params: ['id'],
+        buildPath: 'client/users/[id].js',
+        buildServerPath: 'server/users/[id].mjs',
+        renderMode: 'ssr',
+      });
+      mockPages['/users/[id].tsx'] = async () => ({ _page: () => 'user' });
+
+      let resolveBg!: (value: any) => void;
+      let call = 0;
+      const fetchMock = vi.fn(() => {
+        call += 1;
+        if (call === 1) {
+          return Promise.resolve({
+            json: async () => ({ props: { version: 1 }, status: 200 }),
+          });
+        }
+        return new Promise((resolve) => {
+          resolveBg = resolve;
+        });
+      });
+      (global as any).fetch = fetchMock;
+
+      const { router } = await import('../router');
+      const dataListener = vi.fn();
+      const unsubscribe = router.subscribeData(dataListener);
+
+      await router.push('/users/1');
+      expect(router.data.get('/users/1')).toEqual({ props: { version: 1 }, status: 200 });
+
+      // Expire the entry
+      vi.advanceTimersByTime(2_000);
+
+      // Push resolves immediately with stale data while revalidating in background
+      await router.push('/users/1');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(router.data.get('/users/1')).toEqual({ props: { version: 1 }, status: 200 });
+
+      // Complete background revalidation
+      resolveBg({
+        json: async () => ({ props: { version: 2 }, status: 200 }),
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(router.data.get('/users/1')).toEqual({ props: { version: 2 }, status: 200 });
+      expect(dataListener).toHaveBeenCalledTimes(1);
+      expect(router.getDataVersion()).toBe(1);
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('prefetches SSR data into cache when ssrCache.prefetch is true without mutating active page data', async () => {
+    mockSSRCacheConfig = { enabled: true, prefetch: true, ttl: 10_000 };
+    mockManifest.push({
+      path: '/users/[id].tsx',
+      originalPath: '/users/[id].tsx',
+      regexp: /^\/users\/([^/]+)\/?$/,
+      params: ['id'],
+      buildPath: 'client/users/[id].js',
+      buildServerPath: 'server/users/[id].mjs',
+      renderMode: 'ssr',
+    });
+    mockPages['/users/[id].tsx'] = async () => ({ _page: () => 'user' });
+
+    const fetchMock = vi.fn(async (url: string) => ({
+      json: async () => ({
+        props: { tab: url.includes('posts') ? 'posts' : 'overview' },
+        status: 200,
+      }),
+    }));
+    (global as any).fetch = fetchMock;
+
+    const { router } = await import('../router');
+
+    await router.push('/users/1?tab=overview');
+    expect(router.data.get('/users/1')).toEqual({
+      props: { tab: 'overview' },
+      status: 200,
+    });
+
+    // Prefetch another query variant of the same route
+    await router.prefetch('/users/1?tab=posts');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Active page data for /users/1 must remain 'overview'
+    expect(router.data.get('/users/1')).toEqual({
+      props: { tab: 'overview' },
+      status: 200,
+    });
+    expect(router.ssrCache.has('/users/1?tab=posts')).toBe(true);
+
+    // Navigating to the prefetched URL hits cache with zero new fetches
+    await router.push('/users/1?tab=posts');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(router.data.get('/users/1')).toEqual({
+      props: { tab: 'posts' },
+      status: 200,
+    });
+  });
+
+  it('supports invalidateCache, clearCache, bypassCache, and never caches redirects or error statuses', async () => {
+    mockSSRCacheConfig = true;
+    mockManifest.push({
+      path: '/users/[id].tsx',
+      originalPath: '/users/[id].tsx',
+      regexp: /^\/users\/([^/]+)\/?$/,
+      params: ['id'],
+      buildPath: 'client/users/[id].js',
+      buildServerPath: 'server/users/[id].mjs',
+      renderMode: 'ssr',
+    });
+    mockPages['/users/[id].tsx'] = async () => ({ _page: () => 'user' });
+
+    let responseMode: 'ok' | '404' | '500' | 'redirect' = 'ok';
+    let fetchCount = 0;
+    const fetchMock = vi.fn(async () => {
+      fetchCount += 1;
+      if (responseMode === '404') {
+        return { json: async () => ({ props: {}, status: 404 }) };
+      }
+      if (responseMode === '500') {
+        return { json: async () => ({ props: {}, status: 500 }) };
+      }
+      if (responseMode === 'redirect') {
+        return { json: async () => ({ props: {}, status: 302, redirect: '/login' }) };
+      }
+      return { json: async () => ({ props: { visit: fetchCount }, status: 200 }) };
+    });
+    (global as any).fetch = fetchMock;
+
+    const { router } = await import('../router');
+
+    await router.push('/users/1');
+    await router.push('/users/1?tab=a');
+    await router.push('/users/1?tab=b');
+    await router.push('/users/2');
+    expect(router.ssrCache.size).toBe(4);
+
+    // Exact query invalidation
+    router.invalidateCache('/users/1?tab=a');
+    expect(router.ssrCache.has('/users/1?tab=a')).toBe(false);
+    expect(router.ssrCache.has('/users/1?tab=b')).toBe(true);
+    expect(router.ssrCache.has('/users/1')).toBe(true);
+
+    // Pathname invalidation removes base path and all query variants
+    router.invalidateCache('/users/1');
+    expect(router.ssrCache.has('/users/1')).toBe(false);
+    expect(router.ssrCache.has('/users/1?tab=b')).toBe(false);
+    expect(router.ssrCache.has('/users/2')).toBe(true);
+
+    // bypassCache forces refetch and refreshes cached entry
+    const beforeBypass = fetchMock.mock.calls.length;
+    await router.push('/users/2', { bypassCache: true });
+    expect(fetchMock).toHaveBeenCalledTimes(beforeBypass + 1);
+    expect(router.ssrCache.get('/users/2')?.data).toEqual({
+      props: { visit: beforeBypass + 1 },
+      status: 200,
+    });
+
+    // RegExp invalidation
+    router.invalidateCache(/^\/users\/2/);
+    expect(router.ssrCache.size).toBe(0);
+
+    // Non-cacheable responses (404, 500, redirect) must not be cached
+    responseMode = '404';
+    await router.push('/users/404');
+    expect(router.ssrCache.has('/users/404')).toBe(false);
+
+    responseMode = '500';
+    await router.push('/users/500');
+    expect(router.ssrCache.has('/users/500')).toBe(false);
+
+    responseMode = 'redirect';
+    await router.push('/users/redir');
+    expect(router.ssrCache.has('/users/redir')).toBe(false);
   });
 });
 

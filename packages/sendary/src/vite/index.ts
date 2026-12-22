@@ -7,7 +7,7 @@ import { ConfigEnv, Plugin } from 'vite';
 
 import type { PageManifest } from '$sendary-manifest';
 
-import { BaseConfig } from '~/config/types';
+import { BaseConfig, SSRCacheConfig } from '~/config/types';
 import { initialize, writePagesModule } from '~/core';
 import { invalidateIndexHtmlCache } from '~/core/index.html';
 import { writeRoutesDts } from '~/core/routes-dts';
@@ -49,6 +49,33 @@ const clientModuleId = '$sendary-client';
 const resolvedClientModuleId = '\0' + clientModuleId;
 const routerModuleId = '$sendary-router';
 const resolvedRouterModuleId = '\0' + routerModuleId;
+
+function serializeSSRCacheConfig(config?: SSRCacheConfig): string {
+  if (!config) return 'false';
+  if (config === true) return 'true';
+
+  const entries: string[] = [];
+  if (typeof config.enabled === 'boolean') {
+    entries.push(`enabled: ${config.enabled}`);
+  }
+  if (typeof config.ttl === 'number') {
+    entries.push(
+      `ttl: ${config.ttl === Infinity ? 'Infinity' : JSON.stringify(config.ttl)}`,
+    );
+  }
+  if (typeof config.maxEntries === 'number') {
+    entries.push(
+      `maxEntries: ${config.maxEntries === Infinity ? 'Infinity' : JSON.stringify(config.maxEntries)}`,
+    );
+  }
+  if (typeof config.staleWhileRevalidate === 'boolean') {
+    entries.push(`staleWhileRevalidate: ${config.staleWhileRevalidate}`);
+  }
+  if (typeof config.prefetch === 'boolean') {
+    entries.push(`prefetch: ${config.prefetch}`);
+  }
+  return `{${entries.join(', ')}}`;
+}
 
 function getModuleDir(): string {
   if (typeof __dirname !== 'undefined') return __dirname;
@@ -245,7 +272,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
       });
     }
 
-    _manifest = `export const PAGES_MANIFEST = [\n  ${manifest.join(',\n  ')}\n]`;
+    _manifest = `export const PAGES_MANIFEST = [\n  ${manifest.join(',\n  ')}\n];\nexport const SSR_CACHE_CONFIG = ${serializeSSRCacheConfig(options?.ssrCache)};`;
 
     try {
       writeRoutesDts(dist, allKeys);

@@ -60,7 +60,7 @@ export function useParams() {
 }
 
 export function useRouter() {
-  return { location: useLocation(), push: () => unsupported('router.push()'), replace: () => unsupported('router.replace()') };
+  return { location: useLocation(), push: () => unsupported('router.push()'), replace: () => unsupported('router.replace()'), invalidateCache: () => unsupported('router.invalidateCache()') };
 }
 
 export const router = new Proxy({}, { get: (_, property) => unsupported('router.' + String(property) + '()') });

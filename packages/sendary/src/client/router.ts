@@ -1,4 +1,5 @@
-import { PAGES_MANIFEST as manifest, PageManifest } from '$sendary-manifest';
+import * as sendaryManifest from '$sendary-manifest';
+import type { PageManifest, SSRCacheConfig } from '$sendary-manifest';
 import pages from '$sendary-pages';
 import React from 'react';
 import { isSamePathClient, removeExtension } from '~/utils/clientPath';
@@ -314,12 +315,88 @@ export function useHash() {
   return useLocationSelector((url) => new URL(url, 'http://localhost').hash);
 }
 
+export interface SSRCacheEntry {
+  data: any;
+  timestamp: number;
+}
+
+export interface ResolvedSSRCacheOptions {
+  enabled: boolean;
+  ttl: number;
+  maxEntries: number;
+  staleWhileRevalidate: boolean;
+  prefetch: boolean;
+}
+
+export interface RouterNavigationOptions {
+  viewTransition?: boolean;
+  bypassCache?: boolean;
+}
+
+const DEFAULT_SSR_CACHE_TTL = 30_000;
+const DEFAULT_SSR_CACHE_MAX_ENTRIES = 50;
+
+export function resolveSSRCacheConfig(config?: SSRCacheConfig): ResolvedSSRCacheOptions {
+  if (!config) {
+    return {
+      enabled: false,
+      ttl: DEFAULT_SSR_CACHE_TTL,
+      maxEntries: DEFAULT_SSR_CACHE_MAX_ENTRIES,
+      staleWhileRevalidate: false,
+      prefetch: false,
+    };
+  }
+
+  if (config === true) {
+    return {
+      enabled: true,
+      ttl: DEFAULT_SSR_CACHE_TTL,
+      maxEntries: DEFAULT_SSR_CACHE_MAX_ENTRIES,
+      staleWhileRevalidate: false,
+      prefetch: false,
+    };
+  }
+
+  return {
+    enabled: config.enabled ?? true,
+    ttl:
+      typeof config.ttl === 'number' && !Number.isNaN(config.ttl) && config.ttl >= 0
+        ? config.ttl
+        : DEFAULT_SSR_CACHE_TTL,
+    maxEntries:
+      typeof config.maxEntries === 'number' &&
+      !Number.isNaN(config.maxEntries) &&
+      config.maxEntries >= 0
+        ? config.maxEntries === Infinity
+          ? Infinity
+          : Math.floor(config.maxEntries)
+        : DEFAULT_SSR_CACHE_MAX_ENTRIES,
+    staleWhileRevalidate: config.staleWhileRevalidate ?? false,
+    prefetch: config.prefetch ?? false,
+  };
+}
+
+function isCacheableSSRData(pageData: any): boolean {
+  if (!pageData || typeof pageData !== 'object') return false;
+  if (pageData.redirect) return false;
+  if (
+    typeof pageData.status === 'number' &&
+    (pageData.status < 200 || pageData.status >= 300)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function useRouter() {
   const location = useLocation();
   return {
     location,
-    push: (path: string) => router.push(path),
-    replace: (path: string) => router.replace(path),
+    push: (path: string, options?: RouterNavigationOptions) => router.push(path, options),
+    replace: (path: string, options?: RouterNavigationOptions) =>
+      router.replace(path, options),
+    invalidateCache: (target?: string | RegExp | ((key: string) => boolean)) =>
+      router.invalidateCache(target),
   };
 }
 
@@ -362,6 +439,8 @@ export class Router {
 
   data: Map<string, any> = new Map();
 
+  ssrCache: Map<string, SSRCacheEntry> = new Map();
+
   inFlightData: Map<string, Promise<any>> = new Map();
 
   loadedModules: Map<string, any> = new Map();
@@ -378,19 +457,132 @@ export class Router {
 
   private inlineHydrationKey: string | null = null;
 
-  constructor(routes: PageManifest[]) {
+  private ssrCacheConfig: ResolvedSSRCacheOptions;
+
+  private dataVersion = 0;
+
+  private dataListeners = new Set<() => void>();
+
+  constructor(routes: PageManifest[], ssrCacheConfig?: SSRCacheConfig) {
     this.hook = new EventTarget();
     this.routes = routes;
+    this.ssrCacheConfig = resolveSSRCacheConfig(ssrCacheConfig);
 
     const inlineData = readInlinePageData();
     if (inlineData && typeof inlineData.path === 'string') {
       const normalized = normalizeRouteKey(inlineData.path);
-      this.inlineHydrationKey = normalized;
-      this.data.set(normalized, {
+      const initialSearch = !isServerSide ? window.location.search : '';
+      const hydratedPayload = {
         props: inlineData.props ?? {},
         ...(inlineData.status !== undefined ? { status: inlineData.status } : {}),
-      });
+      };
+      this.inlineHydrationKey = `${normalized}${initialSearch}`;
+      this.data.set(normalized, hydratedPayload);
     }
+  }
+
+  subscribeData = (listener: () => void): (() => void) => {
+    this.dataListeners.add(listener);
+    return () => {
+      this.dataListeners.delete(listener);
+    };
+  };
+
+  getDataVersion = (): number => this.dataVersion;
+
+  private notifyDataUpdate() {
+    this.dataVersion += 1;
+    for (const listener of this.dataListeners) {
+      listener();
+    }
+  }
+
+  configureSSRCache(config: SSRCacheConfig) {
+    this.ssrCacheConfig = resolveSSRCacheConfig(config);
+    if (!this.ssrCacheConfig.enabled || this.ssrCacheConfig.maxEntries <= 0) {
+      this.ssrCache.clear();
+      return;
+    }
+    while (this.ssrCache.size > this.ssrCacheConfig.maxEntries) {
+      const oldestKey = this.ssrCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.ssrCache.delete(oldestKey);
+    }
+  }
+
+  clearCache() {
+    this.ssrCache.clear();
+  }
+
+  invalidateCache(target?: string | RegExp | ((key: string) => boolean)) {
+    if (target === undefined) {
+      this.ssrCache.clear();
+      return;
+    }
+
+    if (typeof target === 'function') {
+      for (const key of Array.from(this.ssrCache.keys())) {
+        if (target(key)) {
+          this.ssrCache.delete(key);
+        }
+      }
+      return;
+    }
+
+    if (target instanceof RegExp) {
+      for (const key of Array.from(this.ssrCache.keys())) {
+        if (target.test(key)) {
+          this.ssrCache.delete(key);
+        }
+      }
+      return;
+    }
+
+    const parsed = new URL(
+      target,
+      isServerSide ? 'http://localhost' : window.location.origin,
+    );
+    const normalizedPath = normalizeRouteKey(stripBase(parsed.pathname));
+    if (parsed.search) {
+      this.ssrCache.delete(`${normalizedPath}${parsed.search}`);
+      return;
+    }
+
+    this.ssrCache.delete(normalizedPath);
+    const prefix = `${normalizedPath}?`;
+    for (const key of Array.from(this.ssrCache.keys())) {
+      if (key.startsWith(prefix)) {
+        this.ssrCache.delete(key);
+      }
+    }
+  }
+
+  private setSSRCacheEntry(requestKey: string, pageData: any) {
+    if (
+      !this.ssrCacheConfig.enabled ||
+      this.ssrCacheConfig.maxEntries <= 0 ||
+      !isCacheableSSRData(pageData)
+    ) {
+      return;
+    }
+
+    this.ssrCache.delete(requestKey);
+    this.ssrCache.set(requestKey, {
+      data: pageData,
+      timestamp: Date.now(),
+    });
+
+    while (this.ssrCache.size > this.ssrCacheConfig.maxEntries) {
+      const oldestKey = this.ssrCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.ssrCache.delete(oldestKey);
+    }
+  }
+
+  private getCurrentFullTarget(): string | null {
+    if (isServerSide) return null;
+    const key = normalizeRouteKey(stripBase(window.location.pathname));
+    return `${key}${window.location.search}`;
   }
 
   private getCurrentHistoryKey(): string {
@@ -436,7 +628,7 @@ export class Router {
     }
   }
 
-  async push(path: string, options?: { viewTransition?: boolean }): Promise<void> {
+  async push(path: string, options?: RouterNavigationOptions): Promise<void> {
     if (isServerSide) return;
 
     const useVT = options?.viewTransition ?? this.viewTransitions;
@@ -449,13 +641,13 @@ export class Router {
     }
 
     const navId = ++this.navigationId;
-    await this.goto(path);
+    await this.goto(path, { bypassCache: options?.bypassCache });
     if (navId !== this.navigationId) return;
 
     historyStore.push(path, useVT);
   }
 
-  async replace(path: string, options?: { viewTransition?: boolean }): Promise<void> {
+  async replace(path: string, options?: RouterNavigationOptions): Promise<void> {
     if (isServerSide) return;
 
     const useVT = options?.viewTransition ?? this.viewTransitions;
@@ -467,7 +659,7 @@ export class Router {
     }
 
     const navId = ++this.navigationId;
-    await this.goto(path);
+    await this.goto(path, { bypassCache: options?.bypassCache });
     if (navId !== this.navigationId) return;
 
     historyStore.replace(path, useVT);
@@ -492,31 +684,112 @@ export class Router {
     key: string,
     fullTarget?: string,
     pageManifest?: PageManifest | null,
+    options?: { bypassCache?: boolean; updateActiveData?: boolean },
   ): Promise<any> {
     const isSSR = pageManifest?.renderMode === 'ssr';
+    const requestKey = fullTarget ?? key;
+    const bypassCache = options?.bypassCache === true;
+    const updateActiveData = options?.updateActiveData !== false;
 
     if (isSSR) {
-      if (this.inlineHydrationKey === key && this.data.has(key)) {
+      if (
+        !bypassCache &&
+        this.inlineHydrationKey &&
+        (this.inlineHydrationKey === requestKey || this.inlineHydrationKey === key) &&
+        this.data.has(key)
+      ) {
         this.inlineHydrationKey = null;
-        return Promise.resolve(this.data.get(key));
+        const hydrated = this.data.get(key);
+        if (this.ssrCacheConfig.enabled) {
+          this.setSSRCacheEntry(requestKey, hydrated);
+        }
+        return Promise.resolve(hydrated);
       }
-    } else if (this.data.has(key)) {
+
+      if (this.ssrCacheConfig.enabled && !bypassCache) {
+        const cached = this.ssrCache.get(requestKey);
+        if (cached) {
+          const isFresh = Date.now() - cached.timestamp < this.ssrCacheConfig.ttl;
+          if (isFresh) {
+            this.ssrCache.delete(requestKey);
+            this.ssrCache.set(requestKey, cached);
+            if (updateActiveData) {
+              this.data.set(key, cached.data);
+            }
+            return Promise.resolve(cached.data);
+          }
+
+          if (this.ssrCacheConfig.staleWhileRevalidate) {
+            this.ssrCache.delete(requestKey);
+            this.ssrCache.set(requestKey, cached);
+            if (updateActiveData) {
+              this.data.set(key, cached.data);
+            }
+            if (!this.inFlightData.has(requestKey)) {
+              const bgPromise = loadPageData(requestKey, pageManifest)
+                .then((freshData) => {
+                  if (isCacheableSSRData(freshData)) {
+                    this.setSSRCacheEntry(requestKey, freshData);
+                  } else {
+                    this.ssrCache.delete(requestKey);
+                  }
+                  if (this.getCurrentFullTarget() === requestKey) {
+                    this.data.set(key, freshData);
+                    this.notifyDataUpdate();
+                  }
+                  return freshData;
+                })
+                .catch(() => cached.data)
+                .finally(() => {
+                  if (this.inFlightData.get(requestKey) === bgPromise) {
+                    this.inFlightData.delete(requestKey);
+                  }
+                });
+              this.inFlightData.set(requestKey, bgPromise);
+            }
+            return Promise.resolve(cached.data);
+          }
+
+          this.ssrCache.delete(requestKey);
+        }
+      }
+    } else if (!bypassCache && this.data.has(key)) {
       return Promise.resolve(this.data.get(key));
     }
 
-    const requestKey = fullTarget ?? key;
     const existing = this.inFlightData.get(requestKey);
-    if (existing) {
+    if (existing && !bypassCache) {
+      if (updateActiveData) {
+        return existing.then((pageData) => {
+          this.data.set(key, pageData);
+          return pageData;
+        });
+      }
       return existing;
     }
 
     const promise = loadPageData(requestKey, pageManifest)
       .then((pageData) => {
-        this.data.set(key, pageData);
+        if (isSSR) {
+          if (this.ssrCacheConfig.enabled) {
+            if (isCacheableSSRData(pageData)) {
+              this.setSSRCacheEntry(requestKey, pageData);
+            } else {
+              this.ssrCache.delete(requestKey);
+            }
+          }
+          if (updateActiveData) {
+            this.data.set(key, pageData);
+          }
+        } else {
+          this.data.set(key, pageData);
+        }
         return pageData;
       })
       .finally(() => {
-        this.inFlightData.delete(requestKey);
+        if (this.inFlightData.get(requestKey) === promise) {
+          this.inFlightData.delete(requestKey);
+        }
       });
 
     this.inFlightData.set(requestKey, promise);
@@ -532,6 +805,11 @@ export class Router {
     const page = this.findPage(key);
     if (page?.renderMode === 'ssr') {
       this.preload(page);
+      if (this.ssrCacheConfig.enabled && this.ssrCacheConfig.prefetch) {
+        await this.fetchPageDataDeduped(key, `${key}${parsed.search}`, page, {
+          updateActiveData: false,
+        });
+      }
       return;
     }
     await this.fetchPageDataDeduped(key, `${key}${parsed.search}`, page);
@@ -607,7 +885,7 @@ export class Router {
     return findPageDev(normalizeRouteKey(stripBase(url)), this.routes);
   }
 
-  async goto(href: string) {
+  async goto(href: string, options?: { bypassCache?: boolean }) {
     this.hook.dispatchEvent(new Event('load:start'));
 
     const parsed = new URL(href, window.location.origin);
@@ -627,7 +905,9 @@ export class Router {
           this.loadedModules.set(page.path, module);
           return module;
         });
-    const data = this.fetchPageDataDeduped(key, fullTarget, page);
+    const data = this.fetchPageDataDeduped(key, fullTarget, page, {
+      bypassCache: options?.bypassCache,
+    });
 
     const [, , loadedModule, loadedData] = await Promise.all([
       this.loadLayouts(page.layouts ?? []),
@@ -654,7 +934,10 @@ export class Router {
   }
 }
 
-export const router = new Router(manifest);
+export const router = new Router(
+  sendaryManifest.PAGES_MANIFEST,
+  sendaryManifest.SSR_CACHE_CONFIG,
+);
 
 if (!isServerSide) {
   historyStore.setPopStateHandler((href) => {

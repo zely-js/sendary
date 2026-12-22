@@ -457,4 +457,34 @@ describe('sendary dev HMR', () => {
       await server.close();
     }
   }, 30000);
+
+  it('emits SSR_CACHE_CONFIG in $sendary-manifest from plugin options', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sendary-ssr-cache-manifest-'));
+    const pagesDirectory = join(directory, 'pages');
+    const outdir = join(directory, '.sendary');
+
+    await mkdir(pagesDirectory, { recursive: true });
+    await writeFile(join(pagesDirectory, 'index.tsx'), 'export default () => <div />;');
+
+    process.chdir(directory);
+
+    const [sendaryPlugin] = sendary({
+      compileOptions: { outdir },
+      ssrCache: {
+        enabled: true,
+        ttl: Infinity,
+        maxEntries: 25,
+        staleWhileRevalidate: true,
+        prefetch: true,
+      },
+    });
+
+    const plugin = sendaryPlugin as any;
+    await plugin.buildStart();
+    const loaded = await plugin.load('\0$sendary-manifest');
+
+    expect(loaded?.code).toContain(
+      'export const SSR_CACHE_CONFIG = {enabled: true, ttl: Infinity, maxEntries: 25, staleWhileRevalidate: true, prefetch: true};',
+    );
+  });
 });

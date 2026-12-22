@@ -22,7 +22,18 @@ declare module '$sendary-manifest' {
     allowedParams?: Record<string, string[]>;
   }
 
+  export interface SSRCacheOptions {
+    enabled?: boolean;
+    ttl?: number;
+    maxEntries?: number;
+    staleWhileRevalidate?: boolean;
+    prefetch?: boolean;
+  }
+
+  export type SSRCacheConfig = boolean | SSRCacheOptions;
+
   export const PAGES_MANIFEST: PageManifest[];
+  export const SSR_CACHE_CONFIG: SSRCacheConfig | undefined;
 }
 
 declare module '$sendary-pages' {
@@ -31,7 +42,7 @@ declare module '$sendary-pages' {
 }
 
 declare module '$sendary-router' {
-  import { PageManifest } from '$sendary-manifest';
+  import { PageManifest, SSRCacheConfig } from '$sendary-manifest';
 
   type SendaryLayout = (props: { children: React.ReactNode }) => React.ReactNode;
   type SendaryErrorComponent = (props: ErrorProps) => React.ReactNode;
@@ -68,10 +79,27 @@ declare module '$sendary-router' {
    */
   export function useLocation(): string;
 
+  export interface SSRCacheEntry {
+    data: any;
+    timestamp: number;
+  }
+
+  export interface RouterNavigationOptions {
+    viewTransition?: boolean;
+    bypassCache?: boolean;
+  }
+
   export function useRouter(): {
     location: string;
-    push: (path: SendaryRegisteredRoute) => Promise<void> | void;
-    replace: (path: SendaryRegisteredRoute) => Promise<void> | void;
+    push: (
+      path: SendaryRegisteredRoute,
+      options?: RouterNavigationOptions,
+    ) => Promise<void> | void;
+    replace: (
+      path: SendaryRegisteredRoute,
+      options?: RouterNavigationOptions,
+    ) => Promise<void> | void;
+    invalidateCache: (target?: string | RegExp | ((key: string) => boolean)) => void;
   };
 
   export function useParams<
@@ -115,9 +143,39 @@ declare module '$sendary-router' {
      */
     data: Map<string, any>;
 
+    /**
+     * Client-side cache for SSR page data, keyed by normalized pathname + query string.
+     */
+    ssrCache: Map<string, SSRCacheEntry>;
+
     hook: LoaderHook;
 
-    constructor(routes: PageManifest[]);
+    constructor(routes: PageManifest[], ssrCacheConfig?: SSRCacheConfig);
+
+    /**
+     * Configure client-side SSR page caching at runtime.
+     */
+    configureSSRCache(config: SSRCacheConfig): void;
+
+    /**
+     * Invalidate matching SSR cache entries (or all entries when omitted).
+     */
+    invalidateCache(target?: string | RegExp | ((key: string) => boolean)): void;
+
+    /**
+     * Clear all cached SSR page entries.
+     */
+    clearCache(): void;
+
+    /**
+     * Subscribe to client-side page data updates (e.g. stale-while-revalidate refreshes).
+     */
+    subscribeData?(listener: () => void): () => void;
+
+    /**
+     * Returns the current monotonic revision of page data updates.
+     */
+    getDataVersion?(): number;
 
     /**
      * Preload a page module.
@@ -147,17 +205,20 @@ declare module '$sendary-router' {
     /**
      * Load the layout, error page, page module, and static data for a URL.
      */
-    goto(href: string): Promise<{ modules: any; data: any } | undefined>;
+    goto(
+      href: string,
+      options?: { bypassCache?: boolean },
+    ): Promise<{ modules: any; data: any } | undefined>;
 
     /**
      * Load the target route and push a new history entry.
      */
-    push(path: string, options?: { viewTransition?: boolean }): Promise<void>;
+    push(path: string, options?: RouterNavigationOptions): Promise<void>;
 
     /**
      * Load the target route and replace the current history entry.
      */
-    replace(path: string, options?: { viewTransition?: boolean }): Promise<void>;
+    replace(path: string, options?: RouterNavigationOptions): Promise<void>;
 
     /**
      * Enable View Transitions API wrapping for route commits.

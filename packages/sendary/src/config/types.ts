@@ -35,6 +35,36 @@ export interface RobotsOptions {
   disallow?: string[];
 }
 
+export interface SSRCacheOptions {
+  /**
+   * Enable or disable client-side SSR page data caching.
+   * @default true (when passing an options object)
+   */
+  enabled?: boolean;
+  /**
+   * Time-to-live in milliseconds for cached SSR page entries.
+   * @default 30000
+   */
+  ttl?: number;
+  /**
+   * Maximum number of cached SSR page entries kept in memory (LRU eviction).
+   * @default 50
+   */
+  maxEntries?: number;
+  /**
+   * Serve expired cache entries immediately while refreshing in the background.
+   * @default false
+   */
+  staleWhileRevalidate?: boolean;
+  /**
+   * Allow `router.prefetch()` (and `<Link prefetch>`) to fetch and cache SSR page data.
+   * @default false
+   */
+  prefetch?: boolean;
+}
+
+export type SSRCacheConfig = boolean | SSRCacheOptions;
+
 export interface PageRenderedHookContext {
   route: string;
   html: string;
@@ -100,6 +130,12 @@ export interface BaseConfig {
    * @default '<outDir>/server'
    */
   serverOutDir?: string;
+  /**
+   * Client-side cache configuration for SSR pages (`getServerSideProps` / `dynamic = true`).
+   * Disabled by default to keep SSR pages always fresh unless opted in.
+   * @default false
+   */
+  ssrCache?: SSRCacheConfig;
   /**
    * Called after all static routes have been resolved before rendering.
    */

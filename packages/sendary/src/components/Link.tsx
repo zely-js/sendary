@@ -65,7 +65,7 @@ export function Link({
     const sendaryRouter = window._sendary_router;
     const url = new URL(href, window.location.origin);
     if (!sendaryRouter?.findPage || sendaryRouter.findPage(url.pathname)) {
-      sendaryRouter?.prefetch?.(url.pathname);
+      sendaryRouter?.prefetch?.(url.pathname + url.search);
     }
   };
 

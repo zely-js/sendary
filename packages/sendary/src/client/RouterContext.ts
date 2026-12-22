@@ -2,10 +2,18 @@ import React, { createContext, useContext } from 'react';
 
 export interface RouterContextValue {
   findPage?: (url: string) => any;
-  goto: (href: string) => Promise<any>;
-  push: (path: string) => Promise<void> | void;
-  replace: (path: string) => Promise<void> | void;
+  goto: (href: string, options?: { bypassCache?: boolean }) => Promise<any>;
+  push: (
+    path: string,
+    options?: { viewTransition?: boolean; bypassCache?: boolean },
+  ) => Promise<void> | void;
+  replace: (
+    path: string,
+    options?: { viewTransition?: boolean; bypassCache?: boolean },
+  ) => Promise<void> | void;
   prefetch?: (url: string) => Promise<void>;
+  invalidateCache?: (target?: string | RegExp | ((key: string) => boolean)) => void;
+  clearCache?: () => void;
 }
 
 const CONTEXT_KEY = '__SENDARY_ROUTER_CONTEXT__';

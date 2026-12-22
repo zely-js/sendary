@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import ReactDOM from 'react-dom/client';
 
 import { router, usePathname, useSearchQuery } from '$sendary-router';
@@ -8,10 +8,18 @@ import { hide, show } from './overlay';
 import ErrorBoundary, { ErrorBoundaryProps } from './components/error';
 import { RouterProvider } from './RouterContext';
 
+const noopSubscribe = () => () => {};
+const zeroVersion = () => 0;
+
 function App() {
   const isFirstRender = useRef(true);
   const location = usePathname();
   const search = useSearchQuery();
+  useSyncExternalStore(
+    router.subscribeData ?? noopSubscribe,
+    router.getDataVersion ?? zeroVersion,
+    zeroVersion,
+  );
   const url = normalizeRouteKey(new URL(location, window.location.origin).pathname);
   const pageData = router.data.get(url);
   const page = router.findPage(url);
@@ -114,6 +122,7 @@ if (import.meta.env.DEV) {
 
   (import.meta as any).hot?.on('vite:beforeUpdate', () => {
     hide();
+    router.clearCache?.();
   });
 }
 
