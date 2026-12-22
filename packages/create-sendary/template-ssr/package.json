@@ -11,7 +11,7 @@
   "dependencies": {
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "sendary": "^2.0.0-beta.4"
+    "sendary": "^2.0.0-beta.5"
   },
   "devDependencies": {
     "@types/react": "^19.1.9",
