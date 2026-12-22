@@ -4,6 +4,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const PKG_PATH = resolve(process.cwd(), 'packages/sendary/package.json');
+const WORKSPACE_VERSION_PKGS = [
+  'packages/sendary/package.json',
+  'packages/create-sendary/package.json',
+];
+const TEMPLATE_DEPENDENCY_PKGS = [
+  'packages/create-sendary/template/package.json',
+  'packages/create-sendary/template-ssr/package.json',
+];
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
 
 function printUsage() {
@@ -264,19 +272,37 @@ async function main() {
     console.log('\n1/4 Skipping verification checks (--skip-checks).');
   }
 
-  console.log(`\n2/4 Bumping packages/sendary/package.json to ${nextVersion}...`);
-  const updatedPkg = rawPkg.replace(
-    /("version"\s*:\s*")([^"]+)(")/,
-    `$1${nextVersion}$3`,
-  );
-  if (options.dryRun) {
-    console.log(`[dry-run] write packages/sendary/package.json (version: ${nextVersion})`);
-  } else {
-    writeFileSync(PKG_PATH, updatedPkg, 'utf-8');
+  console.log(`\n2/4 Bumping workspace packages and templates to ${nextVersion}...`);
+  for (const relPath of WORKSPACE_VERSION_PKGS) {
+    const absPath = resolve(process.cwd(), relPath);
+    const content = readFileSync(absPath, 'utf-8');
+    const updated = content.replace(/("version"\s*:\s*")([^"]+)(")/, `$1${nextVersion}$3`);
+    if (options.dryRun) {
+      console.log(`[dry-run] write ${relPath} (version: ${nextVersion})`);
+    } else {
+      writeFileSync(absPath, updated, 'utf-8');
+    }
+  }
+  for (const relPath of TEMPLATE_DEPENDENCY_PKGS) {
+    const absPath = resolve(process.cwd(), relPath);
+    const content = readFileSync(absPath, 'utf-8');
+    const updated = content.replace(
+      /("sendary"\s*:\s*")([^"]+)(")/,
+      `$1^${nextVersion}$3`,
+    );
+    if (options.dryRun) {
+      console.log(`[dry-run] write ${relPath} (sendary: ^${nextVersion})`);
+    } else {
+      writeFileSync(absPath, updated, 'utf-8');
+    }
   }
 
   console.log('\n3/4 Committing, tagging, and pushing to origin...');
-  run('git', ['add', 'packages/sendary/package.json'], { dryRun: options.dryRun });
+  run(
+    'git',
+    ['add', ...WORKSPACE_VERSION_PKGS, ...TEMPLATE_DEPENDENCY_PKGS],
+    { dryRun: options.dryRun },
+  );
   run('git', ['commit', '-m', `chore(release): ${tag}`], { dryRun: options.dryRun });
   run('git', ['tag', '-a', tag, '-m', tag], { dryRun: options.dryRun });
   run('git', ['push', 'origin', branch], { dryRun: options.dryRun });
@@ -292,9 +318,10 @@ async function main() {
     dryRun: options.dryRun,
   });
 
-  console.log(`\nRelease ${tag} complete (npm publish intentionally excluded).`);
-  console.log('To publish to npm manually, run:');
-  console.log('  npm publish ./packages/sendary --access public');
+  console.log(`\nRelease ${tag} complete.`);
+  if (!options.draft) {
+    console.log('GitHub Actions (publish.yml) will automatically publish sendary to npm.');
+  }
 }
 
 main().catch((err) => {
