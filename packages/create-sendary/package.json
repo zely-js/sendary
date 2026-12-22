@@ -1,6 +1,6 @@
 {
   "name": "create-sendary",
-  "version": "2.0.0-beta.3",
+  "version": "2.0.0-beta.4",
   "description": "Scaffold a new Sendary app",
   "main": "./dist/index.js",
   "bin": "./dist/index.js",
