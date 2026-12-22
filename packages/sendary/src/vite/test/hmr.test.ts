@@ -1,4 +1,12 @@
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -13,7 +21,14 @@ describe('sendary dev HMR', () => {
 
   afterEach(async () => {
     process.chdir(initialCwd);
-    if (directory) await rm(directory, { recursive: true, force: true });
+    if (directory) {
+      await rm(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 50,
+      });
+    }
   });
 
   it('triggers HMR update for pages importing a changed component', async () => {
@@ -360,7 +375,7 @@ describe('sendary dev HMR', () => {
   });
 
   it('immediately reflects added and removed page routes in a Vite dev server', async () => {
-    directory = await mkdtemp(join(tmpdir(), 'sendary-dev-add-route-'));
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'sendary-dev-add-route-')));
     const pagesDirectory = join(directory, 'pages');
 
     await mkdir(pagesDirectory, { recursive: true });
