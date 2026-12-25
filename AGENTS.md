@@ -101,6 +101,6 @@ external Vite apps.
 - Always write commit messages in English, regardless of the prompt language.
 - When a release is created (via `scripts/release.mjs` or a new `v*` tag), add a changelog
   entry summarizing all changes since the previous release tag to the sibling
-  `sendary-docs` repo (`../sendary-docs/changelog/changelogs/<version-slug>.mdx` and
+  `sendary-docs` repo (`../sendary-docs/changelog/v<major>/<version-slug>.mdx` and
   `../sendary-docs/config.ts`), following the `release-changelog` skill
   (`.agents/skills/release-changelog/SKILL.md`).
