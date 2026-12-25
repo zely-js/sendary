@@ -31,7 +31,7 @@ changes since the previous release tag to the sibling `sendary-docs` repository
    - Create `../sendary-docs/changelog/changelogs/<slug>.mdx`.
 
 3. **Author the changelog entry (`<slug>.mdx`)**
-   - Write in clear, concise English.
+   - Write in clear, **very concise** English: keep every bullet to a single short sentence (no bold lead-in labels, no multi-sentence explanations, and no nested sub-bullets).
    - Do **not** start with an `# H1` heading — `sendary-docs` renders
      `<h1>vX.Y.Z</h1>` automatically from `config.ts`.
    - Group user-facing changes under `##` sections as applicable (omit empty
@@ -40,7 +40,7 @@ changes since the previous release tag to the sibling `sendary-docs` repository
      - `## New Features`
      - `## Bug Fixes`
      - `## Changed`
-   - Summarize each change as a bullet point. Include commit links where helpful:
+   - End each bullet with a commit link when helpful:
      `([<short-hash>](https://github.com/zely-js/sendary/commit/<full-hash>))`
    - If a dedicated release blog post exists, you may include
      `<Box>[See <version> release note](/blog/<post-slug>)</Box>` at the top.
