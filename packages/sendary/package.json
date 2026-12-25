@@ -16,7 +16,7 @@
     "ssr.d.ts"
   ],
   "dependencies": {
-    "esbuild": "^0.25.8",
+    "esbuild": "^0.28.1",
     "oxc-parser": "^0.79.1"
   },
   "peerDependencies": {
