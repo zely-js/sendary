@@ -9,23 +9,6 @@ Sendary is a SSR/SSG Framework for React
 - **Fast Startup & Builds**: Powered by Vite, esbuild, and `oxc-parser`.
 - **TypeScript First**: Full `.tsx` / `.jsx` support with typed helpers.
 
-## Static SPA Mode
-
-For dynamic client-rendered routes that do not need server-side data (such as `pages/[project]/settings.tsx`), export `renderMode = 'spa'` to emit a static HTML shell (`dist/_spa/__project__/settings.html`) instead of an SSR serverless function:
-
-```tsx
-export const renderMode = 'spa';
-
-export default function ProjectSettings() {
-  return <main>Client-rendered settings</main>;
-}
-```
-
-- Skips `getStaticProps`/`getStaticParams` and SSR server bundling.
-- Preloads the page's CSS/JS chunks and mounts cleanly with `createRoot` (no hydration mismatch).
-- Client navigation skips `/_sendary/data` fetches.
-- With `adapter: 'vercel'`, Sendary checks `vercel.json` for matching static CDN rewrites (e.g. `{ "source": "/:project/settings", "destination": "/_spa/__project__/settings.html" }`).
-
 ## Getting Started
 
 - **Download Template**
