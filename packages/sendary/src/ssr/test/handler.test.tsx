@@ -7,9 +7,12 @@ import { createRequestHandler } from '../handler';
 import {
   createCloudflareAdapter,
   createNetlifyAdapter,
+  createNetlifyFunctionConfig,
   createNodeAdapter,
+  createSpaRedirectRules,
   createVercelAdapter,
   createVercelRewrites,
+  findMissingRedirectRules,
   findMissingVercelRewrites,
 } from '../adapters';
 
@@ -295,5 +298,105 @@ describe('Hybrid SSR Fetch handler and deployment adapters (FEAT-11)', () => {
         createVercelRewrites(['/index.tsx', '/c/[id].tsx']),
       ),
     ).toEqual([{ source: '/c/:id', destination: '/api/ssr' }]);
+  });
+
+  it('delegates static assets to env.ASSETS in createCloudflareAdapter and falls through on 404 or /_sendary/data', async () => {
+    const cf = createCloudflareAdapter(handler);
+    const assetRequests: string[] = [];
+    const env = {
+      ASSETS: {
+        async fetch(req: Request | string) {
+          const url = typeof req === 'string' ? req : req.url;
+          assetRequests.push(new URL(url).pathname);
+          if (new URL(url).pathname === '/about') {
+            return new Response('<h1>Static About</h1>', {
+              status: 200,
+              headers: { 'content-type': 'text/html' },
+            });
+          }
+          return new Response('Not Found', { status: 404 });
+        },
+      },
+    };
+
+    // Static asset served by env.ASSETS
+    const staticRes = await cf.fetch(new Request('https://example.com/about'), env, {});
+    expect(staticRes.status).toBe(200);
+    expect(await staticRes.text()).toContain('Static About');
+
+    // SSR route falls through when env.ASSETS returns 404
+    const ssrRes = await cf.fetch(new Request('https://example.com/users/7'), env, {});
+    expect(ssrRes.status).toBe(200);
+    expect(await ssrRes.text()).toContain('7');
+
+    // /_sendary/data bypasses env.ASSETS
+    const dataRes = await cf.fetch(
+      new Request('https://example.com/_sendary/data?path=%2Fusers%2F7'),
+      env,
+      {},
+    );
+    expect(dataRes.status).toBe(200);
+    expect(assetRequests).toEqual(['/about', '/users/7']);
+
+    // assets: false disables env.ASSETS lookup
+    const cfNoAssets = createCloudflareAdapter(handler, { assets: false });
+    const skippedRes = await cfNoAssets.fetch(
+      new Request('https://example.com/about'),
+      env,
+      {},
+    );
+    expect(skippedRes.status).toBe(404);
+    expect(assetRequests).toEqual(['/about', '/users/7']);
+  });
+
+  it('generates Netlify Function v2 config and platform _redirects rules for SPA routes', async () => {
+    const netlify = createNetlifyAdapter(handler);
+    const res = await netlify(new Request('https://example.com/users/nf2'), {
+      geo: { country: { code: 'KR' } },
+    });
+    expect(res.status).toBe(200);
+
+    expect(
+      createNetlifyFunctionConfig(
+        ['/index.tsx', '/users/[id].tsx', '/docs/[...slug].tsx', '/blog/[[...path]].tsx'],
+        ['/api/health.ts'],
+      ),
+    ).toEqual({
+      path: [
+        '/_sendary/data',
+        '/',
+        '/users/:id',
+        '/docs/*',
+        '/blog',
+        '/blog/*',
+        '/api/health',
+      ],
+      preferStatic: true,
+    });
+
+    const spaRules = createSpaRedirectRules([
+      '/static',
+      '/[project]/settings.tsx',
+      '/docs/[[...slug]].tsx',
+    ]);
+    expect(spaRules).toEqual([
+      {
+        source: '/:project/settings',
+        destination: '/_spa/__project__/settings.html',
+        status: 200,
+      },
+      { source: '/docs', destination: '/_spa/docs/__slug__.html', status: 200 },
+      { source: '/docs/*', destination: '/_spa/docs/__slug__.html', status: 200 },
+    ]);
+
+    expect(
+      findMissingRedirectRules(
+        `# existing rules\n/:project/settings /_spa/__project__/settings.html 200\n`,
+        spaRules,
+      ),
+    ).toEqual([
+      { source: '/docs', destination: '/_spa/docs/__slug__.html', status: 200 },
+      { source: '/docs/*', destination: '/_spa/docs/__slug__.html', status: 200 },
+    ]);
   });
 });

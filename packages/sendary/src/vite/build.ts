@@ -15,7 +15,12 @@ import { createStaticHTML } from './builder/ssr';
 import { createStaticProps } from './builder/props';
 import { createServerBuild } from './builder/server';
 import { writeSeoFiles } from './builder/seo';
-import { createVercelSpaRewrites, findMissingVercelRewrites } from '~/ssr/adapters';
+import {
+  createSpaRedirectRules,
+  createVercelSpaRewrites,
+  findMissingRedirectRules,
+  findMissingVercelRewrites,
+} from '~/ssr/adapters';
 
 function getFilesizeInBytes(filename: string) {
   return existsSync(filename) ? statSync(filename).size : undefined;
@@ -339,6 +344,32 @@ export function sendaryBuild(
           }
         }
 
+        if (
+          (baseConfig.adapter === 'netlify' &&
+            baseConfig.netlify?.checkRedirects !== false) ||
+          (baseConfig.adapter === 'cloudflare' &&
+            baseConfig.cloudflare?.checkRedirects !== false)
+        ) {
+          if (spaRoutes.length > 0) {
+            const expectedRules = createSpaRedirectRules(spaRoutes);
+            if (expectedRules.length > 0) {
+              const redirectsPath = join(outDir, '_redirects');
+              const content = existsSync(redirectsPath)
+                ? readFileSync(redirectsPath, 'utf-8')
+                : '';
+              const missing = findMissingRedirectRules(content, expectedRules);
+              if (missing.length > 0) {
+                console.warn(
+                  `[sendary] _redirects is missing ${missing.length} static SPA rewrite rule(s) for ${baseConfig.adapter}:\n` +
+                    missing
+                      .map((r) => `  ${r.source} ${r.destination} ${r.status}`)
+                      .join('\n'),
+                );
+              }
+            }
+          }
+        }
+
         const apiRoutes = await compileApiRoutes({
           ...compilerOptions,
           sourcemap: false,
@@ -358,6 +389,7 @@ export function sendaryBuild(
             serverOutDir: baseConfig.serverOutDir,
             serverHeaders: baseConfig.serverHeaders,
             vercel: baseConfig.vercel,
+            netlify: baseConfig.netlify,
             apiRoutes,
           },
         );

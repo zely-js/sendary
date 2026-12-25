@@ -18,6 +18,29 @@ export interface VercelAdapterOptions {
   checkRewrites?: boolean;
 }
 
+export interface NetlifyAdapterOptions {
+  /**
+   * Auto-emit a Netlify Functions v2 wrapper entrypoint (e.g. `'netlify/functions/ssr.mjs'`)
+   * re-exporting the generated `netlify.mjs` handler and `config`.
+   * Pass `true` to write `'netlify/functions/ssr.mjs'`, or a custom relative/absolute file path.
+   * @default false
+   */
+  entry?: boolean | string;
+  /**
+   * Warn during `vite build` when `_redirects` is missing dynamic SPA rewrite rules.
+   * @default true (when `adapter: 'netlify'`)
+   */
+  checkRedirects?: boolean;
+}
+
+export interface CloudflareBuildAdapterOptions {
+  /**
+   * Warn during `vite build` when `_redirects` is missing dynamic SPA rewrite rules.
+   * @default true (when `adapter: 'cloudflare'`)
+   */
+  checkRedirects?: boolean;
+}
+
 export interface CustomServerAdapterContext {
   entryImport: string;
   outDir: string;
@@ -166,6 +189,14 @@ export interface BaseConfig {
    * Extra options for `adapter: 'vercel'` (auto-emitting `api/ssr.mjs` and validating `vercel.json` rewrites).
    */
   vercel?: VercelAdapterOptions;
+  /**
+   * Extra options for `adapter: 'netlify'` (auto-emitting `netlify/functions/ssr.mjs` and validating `_redirects`).
+   */
+  netlify?: NetlifyAdapterOptions;
+  /**
+   * Extra options for `adapter: 'cloudflare'` (validating `_redirects` for dynamic SPA routes).
+   */
+  cloudflare?: CloudflareBuildAdapterOptions;
   /**
    * Controls automatic background preloading of page chunks in the browser.
    * - `'idle'`: preload all page chunks via `requestIdleCallback` after initial hydration.

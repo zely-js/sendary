@@ -20,7 +20,7 @@ import { Spinner } from '~/utils/spinner';
 import { getUniqueArray } from '~/utils/array';
 import { escapeJsonForHtml, normalizeRouteKey } from '~/utils/url';
 import { isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
-import { resetIslandCounter } from '~/components/Island';
+import { resetIslandCounter } from '~/components/island-counter';
 import { runWithSSRContext, SSRRenderContext } from '~/ssr/context';
 import { getSpaShellPath, isDynamicRoute } from '~/ssr/adapters';
 import { TrailingSlashPolicy } from '~/config/types';

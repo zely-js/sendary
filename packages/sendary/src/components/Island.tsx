@@ -1,6 +1,9 @@
 import React, { ReactNode, useEffect, useRef } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { nextIslandIndex, resetIslandCounter } from './island-counter';
+
+export { resetIslandCounter };
 
 export type IslandHydration = 'load' | 'idle' | 'visible';
 
@@ -11,12 +14,6 @@ export interface IslandProps {
    */
   hydrate?: IslandHydration;
   children: ReactNode;
-}
-
-let islandIndex = 0;
-
-export function resetIslandCounter() {
-  islandIndex = 0;
 }
 
 function scheduleHydration(
@@ -76,9 +73,9 @@ export function Island({ hydrate = 'visible', children }: IslandProps) {
   if (id.current === null) {
     if (isServer) {
       const ssrCtx = (globalThis as any).__SENDARY_GET_SSR_CONTEXT__?.();
-      id.current = ssrCtx ? ssrCtx.islandCounter++ : islandIndex++;
+      id.current = ssrCtx ? ssrCtx.islandCounter++ : nextIslandIndex();
     } else {
-      id.current = islandIndex++;
+      id.current = nextIslandIndex();
     }
   }
 

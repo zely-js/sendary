@@ -1,6 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { extname, resolve, sep } from 'node:path';
 import type { FetchHandler } from './handler';
 
 export interface ServerAdapterRuntimeOptions {
@@ -78,7 +76,38 @@ const MIME_TYPES: Record<string, string> = {
   '.xml': 'application/xml; charset=utf-8',
 };
 
-function resolveStaticFile(staticRoot: string, pathname: string): string | null {
+interface NodeStaticUtils {
+  createReadStream: typeof import('node:fs').createReadStream;
+  existsSync: typeof import('node:fs').existsSync;
+  statSync: typeof import('node:fs').statSync;
+  extname: typeof import('node:path').extname;
+  resolve: typeof import('node:path').resolve;
+  sep: string;
+}
+
+let nodeStaticUtilsPromise: Promise<NodeStaticUtils> | null = null;
+
+function loadNodeStaticUtils(): Promise<NodeStaticUtils> {
+  if (!nodeStaticUtilsPromise) {
+    nodeStaticUtilsPromise = Promise.all([import('node:fs'), import('node:path')]).then(
+      ([fsMod, pathMod]) => ({
+        createReadStream: fsMod.createReadStream,
+        existsSync: fsMod.existsSync,
+        statSync: fsMod.statSync,
+        extname: pathMod.extname,
+        resolve: pathMod.resolve,
+        sep: pathMod.sep,
+      }),
+    );
+  }
+  return nodeStaticUtilsPromise;
+}
+
+function resolveStaticFile(
+  staticRoot: string,
+  pathname: string,
+  utils: NodeStaticUtils,
+): string | null {
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
@@ -90,22 +119,24 @@ function resolveStaticFile(staticRoot: string, pathname: string): string | null 
   const candidates: string[] = [];
 
   if (!trimmed) {
-    candidates.push(resolve(staticRoot, 'index.html'));
+    candidates.push(utils.resolve(staticRoot, 'index.html'));
   } else {
-    candidates.push(resolve(staticRoot, trimmed));
-    if (!extname(trimmed)) {
-      candidates.push(resolve(staticRoot, trimmed, 'index.html'));
-      candidates.push(resolve(staticRoot, `${trimmed.replace(/\/+$/, '')}.html`));
+    candidates.push(utils.resolve(staticRoot, trimmed));
+    if (!utils.extname(trimmed)) {
+      candidates.push(utils.resolve(staticRoot, trimmed, 'index.html'));
+      candidates.push(utils.resolve(staticRoot, `${trimmed.replace(/\/+$/, '')}.html`));
     }
   }
 
-  const rootPrefix = staticRoot.endsWith(sep) ? staticRoot : `${staticRoot}${sep}`;
+  const rootPrefix = staticRoot.endsWith(utils.sep)
+    ? staticRoot
+    : `${staticRoot}${utils.sep}`;
 
   for (const candidate of candidates) {
     if (candidate !== staticRoot && !candidate.startsWith(rootPrefix)) {
       continue;
     }
-    if (existsSync(candidate) && statSync(candidate).isFile()) {
+    if (utils.existsSync(candidate) && utils.statSync(candidate).isFile()) {
       return candidate;
     }
   }
@@ -214,7 +245,8 @@ export async function writeFetchResponseToNode(
  * are served first before falling through to the SSR/API handler.
  */
 export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOptions) {
-  const staticRoot = options?.staticDir ? resolve(options.staticDir) : null;
+  const rawStaticDir = options?.staticDir ?? null;
+  let resolvedStaticRoot: string | null = null;
   const wrappedHandler = wrapFetchHandler(handler, options);
 
   return async function nodeListener(req: IncomingMessage, res: ServerResponse) {
@@ -223,10 +255,14 @@ export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOp
     const url = new URL(req.url || '/', `${protocol}://${host}`);
     const method = (req.method || 'GET').toUpperCase();
 
-    if (staticRoot && (method === 'GET' || method === 'HEAD')) {
-      const staticFile = resolveStaticFile(staticRoot, url.pathname);
+    if (rawStaticDir && (method === 'GET' || method === 'HEAD')) {
+      const utils = await loadNodeStaticUtils();
+      if (!resolvedStaticRoot) {
+        resolvedStaticRoot = utils.resolve(rawStaticDir);
+      }
+      const staticFile = resolveStaticFile(resolvedStaticRoot, url.pathname, utils);
       if (staticFile) {
-        const mime = MIME_TYPES[extname(staticFile).toLowerCase()];
+        const mime = MIME_TYPES[utils.extname(staticFile).toLowerCase()];
         res.statusCode = 200;
         if (mime) {
           res.setHeader('content-type', mime);
@@ -236,7 +272,7 @@ export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOp
           return;
         }
         await new Promise<void>((resolveStream, rejectStream) => {
-          const stream = createReadStream(staticFile);
+          const stream = utils.createReadStream(staticFile);
           stream.on('error', rejectStream);
           stream.on('end', resolveStream);
           stream.pipe(res);
@@ -251,16 +287,55 @@ export function createNodeAdapter(handler: FetchHandler, options?: NodeAdapterOp
   };
 }
 
+export interface CloudflareAssetsBinding {
+  fetch: (request: Request | string) => Promise<Response>;
+}
+
+export interface CloudflareAdapterOptions extends ServerAdapterRuntimeOptions {
+  /**
+   * When `true` (default), serves matching static files from `env.ASSETS`
+   * (Cloudflare Pages `_worker.js` / Workers Static Assets) for `GET`/`HEAD`
+   * requests before falling through to the SSR/API handler.
+   * @default true
+   */
+  assets?: boolean;
+}
+
+export interface CloudflareWorkerHandler {
+  fetch(
+    request: Request,
+    env?: { ASSETS?: CloudflareAssetsBinding; [key: string]: unknown },
+    ctx?: unknown,
+  ): Promise<Response>;
+}
+
 /**
- * Adapts a Fetch-API Sendary handler for Cloudflare Workers.
+ * Adapts a Fetch-API Sendary handler for Cloudflare Workers and Cloudflare Pages.
+ * Automatically delegates static asset requests to `env.ASSETS` when present
+ * (unless `options.assets === false`).
  */
 export function createCloudflareAdapter(
   handler: FetchHandler,
-  options?: ServerAdapterRuntimeOptions,
-) {
+  options?: CloudflareAdapterOptions,
+): CloudflareWorkerHandler {
   const wrapped = wrapFetchHandler(handler, options);
+  const useAssets = options?.assets !== false;
+
   return {
-    async fetch(request: Request): Promise<Response> {
+    async fetch(
+      request: Request,
+      env?: { ASSETS?: CloudflareAssetsBinding; [key: string]: unknown },
+    ): Promise<Response> {
+      const method = (request.method || 'GET').toUpperCase();
+      if (useAssets && env?.ASSETS && (method === 'GET' || method === 'HEAD')) {
+        const pathname = new URL(request.url, 'http://localhost').pathname;
+        if (!pathname.endsWith('/_sendary/data') && pathname !== '/_sendary/data') {
+          const assetResponse = await env.ASSETS.fetch(request);
+          if (assetResponse.status !== 404) {
+            return assetResponse;
+          }
+        }
+      }
       return wrapped(request);
     },
   };
@@ -389,13 +464,118 @@ export function createVercelAdapter(
   };
 }
 
+export interface NetlifyFunctionConfig {
+  path: string[];
+  preferStatic: boolean;
+}
+
+function toWildcardSources(route: string): string[] {
+  const withoutExt = stripPageExtension(route);
+  const withoutIndex = withoutExt === '/index' ? '/' : withoutExt.replace(/\/index$/, '');
+
+  const optionalCatchAllMatch = withoutIndex.match(/^(.*)\/\[\[\.\.\.([^\]]+)\]\]$/);
+  if (optionalCatchAllMatch) {
+    const prefix = optionalCatchAllMatch[1]
+      .replace(/\[([^\]]+)\]/g, ':$1')
+      .replace(/\/+$/, '');
+    return [prefix || '/', `${prefix}/*`];
+  }
+
+  const mapped =
+    withoutIndex.replace(/\/\[\.\.\.([^\]]+)\]/g, '/*').replace(/\[([^\]]+)\]/g, ':$1') ||
+    '/';
+  return [mapped];
+}
+
+/**
+ * Generates a Netlify Functions v2 `config` object (`path` patterns + `preferStatic: true`)
+ * covering all SSR routes, API routes, and `/_sendary/data`.
+ */
+export function createNetlifyFunctionConfig(
+  routes: string[],
+  apiRoutes: string[] = [],
+): NetlifyFunctionConfig {
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  const push = (p: string) => {
+    if (seen.has(p)) return;
+    seen.add(p);
+    paths.push(p);
+  };
+
+  if (routes.length > 0) {
+    push('/_sendary/data');
+  }
+  for (const route of routes) {
+    for (const pattern of toWildcardSources(route)) {
+      push(pattern);
+    }
+  }
+  for (const apiRoute of apiRoutes) {
+    for (const pattern of toWildcardSources(apiRoute)) {
+      push(pattern);
+    }
+  }
+
+  return {
+    path: paths,
+    preferStatic: true,
+  };
+}
+
+export interface StaticRedirectRule {
+  source: string;
+  destination: string;
+  status: number;
+}
+
+/**
+ * Converts dynamic SPA routes (`renderMode = 'spa'`) into `_redirects` rules
+ * compatible with Netlify and Cloudflare Pages.
+ */
+export function createSpaRedirectRules(spaRoutes: string[]): StaticRedirectRule[] {
+  const rules: StaticRedirectRule[] = [];
+  const seen = new Set<string>();
+  for (const route of spaRoutes) {
+    if (!isDynamicRoute(route)) continue;
+    const destination = getSpaShellPath(route);
+    for (const source of toWildcardSources(route)) {
+      if (seen.has(source)) continue;
+      seen.add(source);
+      rules.push({ source, destination, status: 200 });
+    }
+  }
+  return rules;
+}
+
+/**
+ * Returns any expected `_redirects` rules whose `source` is missing from a `_redirects` file.
+ */
+export function findMissingRedirectRules(
+  redirectsContent: string,
+  expectedRules: StaticRedirectRule[],
+): StaticRedirectRule[] {
+  const configuredSources = new Set<string>();
+  for (const rawLine of redirectsContent.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [source] = line.split(/\s+/);
+    if (source) {
+      configuredSources.add(source);
+    }
+  }
+  return expectedRules.filter((rule) => !configuredSources.has(rule.source));
+}
+
+export type NetlifyHandler = (request: Request, context?: unknown) => Promise<Response>;
+
 /**
  * Adapts a Fetch-API Sendary handler for Netlify Functions v2.
  */
 export function createNetlifyAdapter(
   handler: FetchHandler,
   options?: ServerAdapterRuntimeOptions,
-) {
+): NetlifyHandler {
   const wrapped = wrapFetchHandler(handler, options);
   return async function netlifyHandler(request: Request): Promise<Response> {
     return wrapped(request);

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CompiledRouteEntry } from '~/core/routing';
 import { createServerBuild } from '~/vite/builder/server';
@@ -122,5 +122,64 @@ export default function Live() {
     expect(result).not.toBeNull();
     expect(capturedServerOutDir).toBe(join(tempDir, 'custom-out', 'ssr'));
     expect(result!.serverFile).toBe(join(tempDir, 'custom-out', 'ssr', 'custom.mjs'));
+  });
+
+  it('emits Netlify Functions v2 config and optional wrapper entrypoint', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await createServerBuild(
+        pages,
+        'dist',
+        '<html><body><div id="_app"></div></body></html>',
+        {},
+        {},
+        {
+          adapter: 'netlify',
+          serverOutDir: 'server',
+          netlify: { entry: true },
+        },
+      );
+
+      expect(result).not.toBeNull();
+      expect(result!.serverFile).toBe(join(tempDir, 'server', 'netlify.mjs'));
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      const netlifySource = await readFile(result!.serverFile!, 'utf-8');
+      expect(netlifySource).toContain('export const config =');
+      expect(netlifySource).toContain('"preferStatic": true');
+      expect(netlifySource).toContain('"/_sendary/data"');
+      expect(netlifySource).toContain('"/live"');
+
+      const wrapper = await readFile(
+        join(tempDir, 'netlify', 'functions', 'ssr.mjs'),
+        'utf-8',
+      );
+      expect(wrapper).toContain('export { config, default } from');
+      expect(wrapper).toContain('../../server/netlify.mjs');
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('warns when cloud adapter serverOutDir is nested inside static outDir', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await createServerBuild(
+        pages,
+        'dist',
+        '<html><body><div id="_app"></div></body></html>',
+        {},
+        {},
+        { adapter: 'cloudflare' },
+      );
+
+      expect(result).not.toBeNull();
+      expect(result!.serverFile).toBe(join(tempDir, 'dist', 'server', 'worker.mjs'));
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('inside the static publish directory'),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
