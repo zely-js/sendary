@@ -42,8 +42,11 @@ changes since the previous release tag to the sibling `sendary-docs` repository
      - `## Changed`
    - End each bullet with a commit link when helpful:
      `([<short-hash>](https://github.com/zely-js/sendary/commit/<full-hash>))`
-   - If a dedicated release blog post exists, you may include
-     `<Box>[See <version> release note](/blog/<post-slug>)</Box>` at the top.
+   - For major features that have documentation pages in `../sendary-docs/docs/`
+     (verify the slug in `../sendary-docs/config.ts`), add a `<Box>` callout
+     linking to them for details—e.g.
+     `<Box>See [Static SPA Mode](/docs/spa) for details.</Box>` (and if a
+     dedicated release blog post exists, link it in `<Box>` too).
 
 4. **Register the entry in `../sendary-docs/config.ts`**
    - Locate the `{ title: "changelog", ... }` section and its `"Changelogs"`
