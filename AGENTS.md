@@ -47,11 +47,15 @@ external Vite apps.
 - `sendary()` in `src/vite/index.ts` returns two Vite plugins: the dev/HMR plugin and
   `sendary:build` (`src/vite/build.ts`). Pages are always read from `<cwd>/pages` and written
   to `.sendary/` in dev or `build.outDir` in production.
-- Page contract: a default export renders the page; named `getStaticProps(ctx)` and
-  `getStaticParams()` are discovered by parsing source with `oxc-parser`. `_layout.tsx`
-  maps to `[layout]` and `_error.tsx` to `[error]` (`src/core/routing.ts`). A dynamic page
-  normally needs `getStaticParams`; without it, the non-params branch writes a route
-  containing the literal `[param]` placeholder.
+- Page contract: a default export renders the page; named `getStaticProps(ctx)`,
+  `getStaticParams()`, `getServerSideProps(ctx)`, `dynamic`, and `renderMode` are
+  discovered by parsing source with `oxc-parser`. `_layout.tsx` maps to `[layout]` and
+  `_error.tsx` to `[error]` (`src/core/routing.ts`). A dynamic page normally needs
+  `getStaticParams` (SSG), `getServerSideProps`/`dynamic` (SSR), or
+  `export const renderMode = 'spa'` (emits a static shell at `/_spa/<sanitized>.html`
+  without SSR bundling, mounts with `createRoot`, and skips `/_sendary/data` fetches);
+  without any of these, the non-params branch writes a route containing the literal
+  `[param]` placeholder.
 - Each page is built twice by esbuild (`src/compiler/index.ts`): a browser ESM client
   module exporting `_page`, and a Node ESM server module exporting the static functions.
   Intermediates land in `.sendary/intermediate`.

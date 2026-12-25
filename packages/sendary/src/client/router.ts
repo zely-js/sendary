@@ -103,6 +103,10 @@ export async function loadPageData(
   const key = normalizeRouteKey(stripBase(parsed.pathname));
   const fullTarget = `${key}${parsed.search}`;
 
+  if (pageManifest?.renderMode === 'spa') {
+    return { props: {} };
+  }
+
   if (import.meta.env.DEV) {
     const res = await fetch(
       `${joinBase('.sendary/__page_data')}?page=${encodeURIComponent(fullTarget)}`,

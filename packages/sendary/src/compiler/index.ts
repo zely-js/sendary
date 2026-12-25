@@ -7,16 +7,17 @@ import { CompileOptions } from '~/config/types';
 
 import {
   PAGE_DYNAMIC_EXPORT,
+  PAGE_RENDER_MODE_EXPORT,
   PAGE_SERVER_SIDE_DATA_FUNCTION,
   PAGE_STATIC_DATA_FUNCTION,
   PAGE_STATIC_PARAMS_FUNCTION,
 } from './constants';
-import { generateOriginalServerFile, getExports } from './utils';
+import { analyzePageExports, generateOriginalServerFile } from './utils';
 import { assetPlugin, sideEffectPlugin, vmPlugin } from './plugin';
 import { stripServerExportsPlugin, viteAliasPlugin } from './vite-transform';
 import { changeExtension, normalizePath } from '~/utils/path';
 
-export type RenderMode = 'ssg' | 'ssr';
+export type RenderMode = 'ssg' | 'ssr' | 'spa';
 
 export type CompiledPage = {
   client: string;
@@ -45,7 +46,10 @@ async function preparePage(
 ): Promise<PreparedPage> {
   const cwd = process.cwd();
   const source = await readFile(filename, 'utf-8');
-  const exports = await getExports(source, filename);
+  const { exports, renderMode: declaredRenderMode } = await analyzePageExports(
+    source,
+    filename,
+  );
 
   const pagesDirOption = options.pagesDir ?? 'pages';
   const basePagesDir = isAbsolute(pagesDirOption)
@@ -56,6 +60,16 @@ async function preparePage(
   const hasStaticParams = exports.includes(PAGE_STATIC_PARAMS_FUNCTION);
   const hasServerSideProps = exports.includes(PAGE_SERVER_SIDE_DATA_FUNCTION);
   const hasDynamic = exports.includes(PAGE_DYNAMIC_EXPORT);
+  const hasRenderMode = exports.includes(PAGE_RENDER_MODE_EXPORT);
+
+  if (
+    declaredRenderMode === 'spa' &&
+    (hasServerSideProps || hasStaticProps || hasStaticParams || hasDynamic)
+  ) {
+    throw new Error(
+      `[sendary/compiler] Page "${filename}" with ${PAGE_RENDER_MODE_EXPORT} = 'spa' cannot export ${PAGE_STATIC_DATA_FUNCTION}, ${PAGE_STATIC_PARAMS_FUNCTION}, ${PAGE_SERVER_SIDE_DATA_FUNCTION}, or ${PAGE_DYNAMIC_EXPORT}.`,
+    );
+  }
 
   if (hasServerSideProps && (hasStaticProps || hasStaticParams)) {
     throw new Error(
@@ -63,7 +77,12 @@ async function preparePage(
     );
   }
 
-  const renderMode: RenderMode = hasServerSideProps || hasDynamic ? 'ssr' : 'ssg';
+  const renderMode: RenderMode =
+    declaredRenderMode === 'spa'
+      ? 'spa'
+      : hasServerSideProps || hasDynamic || declaredRenderMode === 'ssr'
+        ? 'ssr'
+        : 'ssg';
 
   const intermediateFiles = await generateOriginalServerFile(
     filename,
@@ -73,6 +92,7 @@ async function preparePage(
       default: exports.includes('__default'),
       serverSideProps: hasServerSideProps,
       dynamic: hasDynamic,
+      renderMode: hasRenderMode,
     },
     cwd,
     pagesDirOption,

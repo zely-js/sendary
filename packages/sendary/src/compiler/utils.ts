@@ -6,13 +6,37 @@ import { error, warn } from '~/logger';
 import { ansi } from '~/utils/ansi';
 import {
   PAGE_DYNAMIC_EXPORT,
+  PAGE_RENDER_MODE_EXPORT,
   PAGE_SERVER_SIDE_DATA_FUNCTION,
   PAGE_STATIC_DATA_FUNCTION,
   PAGE_STATIC_PARAMS_FUNCTION,
 } from './constants';
 import { changeExtension } from '~/utils/path';
 
-export async function getExports(code: string, filename: string = '@virtual.ts') {
+function unwrapStaticStringLiteral(node: any): string | null {
+  if (!node || typeof node !== 'object') return null;
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    return node.value;
+  }
+  if (
+    node.type === 'TSAsExpression' ||
+    node.type === 'TSSatisfiesExpression' ||
+    node.type === 'ParenthesizedExpression'
+  ) {
+    return unwrapStaticStringLiteral(node.expression);
+  }
+  return null;
+}
+
+export interface PageExportAnalysis {
+  exports: string[];
+  renderMode?: 'ssg' | 'ssr' | 'spa';
+}
+
+export async function analyzePageExports(
+  code: string,
+  filename: string = '@virtual.ts',
+): Promise<PageExportAnalysis> {
   const result = await oxc.parseAsync(filename, code, {
     lang: 'tsx',
     sourceType: 'module',
@@ -43,6 +67,28 @@ export async function getExports(code: string, filename: string = '@virtual.ts')
     }
   }
 
+  let renderMode: 'ssg' | 'ssr' | 'spa' | undefined;
+  const body = (result.program as any)?.body ?? [];
+  for (const node of body) {
+    if (node.type !== 'ExportNamedDeclaration') continue;
+    const decl = node.declaration;
+    if (decl?.type !== 'VariableDeclaration' || !Array.isArray(decl.declarations)) {
+      continue;
+    }
+    for (const declarator of decl.declarations) {
+      if (declarator?.id?.name !== PAGE_RENDER_MODE_EXPORT) continue;
+      const val = unwrapStaticStringLiteral(declarator.init);
+      if (val === 'ssg' || val === 'ssr' || val === 'spa') {
+        renderMode = val;
+      }
+    }
+  }
+
+  return { exports, renderMode };
+}
+
+export async function getExports(code: string, filename: string = '@virtual.ts') {
+  const { exports } = await analyzePageExports(code, filename);
   return exports;
 }
 
@@ -54,6 +100,7 @@ export async function generateOriginalServerFile(
     default: boolean;
     serverSideProps?: boolean;
     dynamic?: boolean;
+    renderMode?: boolean;
   },
   cwd: string = process.cwd(),
   pagesDir: string = 'pages',
@@ -70,6 +117,7 @@ export async function generateOriginalServerFile(
   if (hasFunction.data) funcList.push(PAGE_STATIC_DATA_FUNCTION);
   if (hasFunction.serverSideProps) funcList.push(PAGE_SERVER_SIDE_DATA_FUNCTION);
   if (hasFunction.dynamic) funcList.push(PAGE_DYNAMIC_EXPORT);
+  if (hasFunction.renderMode) funcList.push(PAGE_RENDER_MODE_EXPORT);
 
   const outServerFile = join(
     outdirectory,

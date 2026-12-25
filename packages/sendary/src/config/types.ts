@@ -101,6 +101,7 @@ export interface BuildEndHookContext {
   outDir: string;
   routes: string[];
   ssrRoutes?: string[];
+  spaRoutes?: string[];
   apiRoutes?: string[];
   serverOutDir?: string;
   serverEntry?: string;

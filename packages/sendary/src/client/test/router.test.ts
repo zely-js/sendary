@@ -799,4 +799,23 @@ describe('client router SSR context fallback', () => {
       (globalThis as any).window = prevWindow;
     }
   });
+
+  it('skips network fetches in loadPageData for renderMode === "spa"', async () => {
+    const fetchSpy = vi.fn();
+    (global as any).fetch = fetchSpy;
+    const { loadPageData } = await import('../router');
+
+    const result = await loadPageData('/default/settings', {
+      path: '/[project]/settings',
+      originalPath: '/[project]/settings',
+      regexp: /^\/([^/]+)\/settings$/,
+      params: ['project'],
+      buildPath: 'client/[project]/settings.js',
+      buildServerPath: 'server/[project]/settings.mjs',
+      renderMode: 'spa',
+    });
+
+    expect(result).toEqual({ props: {} });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

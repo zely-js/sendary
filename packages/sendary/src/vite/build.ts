@@ -15,6 +15,7 @@ import { createStaticHTML } from './builder/ssr';
 import { createStaticProps } from './builder/props';
 import { createServerBuild } from './builder/server';
 import { writeSeoFiles } from './builder/seo';
+import { createVercelSpaRewrites, findMissingVercelRewrites } from '~/ssr/adapters';
 
 function getFilesizeInBytes(filename: string) {
   return existsSync(filename) ? statSync(filename).size : undefined;
@@ -44,6 +45,7 @@ export function createBuildSummary(
   staticManifest: Record<string, string | null>,
   ssrRoutes: string[] = [],
   apiRoutes: string[] = [],
+  spaRoutes: string[] = [],
 ) {
   const sizes = { html: 0, javascript: 0, css: 0, data: 0, other: 0 };
   let files = 0;
@@ -96,6 +98,16 @@ export function createBuildSummary(
           ),
           '',
           ...ssrRoutes.sort().map((route) => `  ${route.padEnd(46)}${ansi.cyan('SSR')}`),
+        ]
+      : []),
+    ...(spaRoutes.length
+      ? [
+          '',
+          ansi.bold(
+            ansi.bgGreen(ansi.white(` SPA routes (${spaRoutes.length} routes) `)),
+          ),
+          '',
+          ...spaRoutes.sort().map((route) => `  ${route.padEnd(46)}${ansi.blue('SPA')}`),
         ]
       : []),
     ...(apiRoutes.length
@@ -278,6 +290,7 @@ export function sendaryBuild(
         const manifestPath = join(outDir, '.vite/manifest.json');
         const manifest: Manifest = JSON.parse(readFileSync(manifestPath).toString());
 
+        const spaRoutes: string[] = [];
         const renderedRoutes = await createStaticHTML(
           ssrPages,
           viteConfig.build.outDir,
@@ -292,10 +305,39 @@ export function sendaryBuild(
             trailingSlash: baseConfig.trailingSlash,
             notFoundRoutes,
             redirects,
+            spaRoutes,
             onRoutesResolved: baseConfig.onRoutesResolved,
             onPageRendered: baseConfig.onPageRendered,
           },
         );
+
+        if (
+          baseConfig.adapter === 'vercel' &&
+          baseConfig.vercel?.checkRewrites !== false &&
+          spaRoutes.length > 0
+        ) {
+          const spaRewrites = createVercelSpaRewrites(spaRoutes);
+          const vercelJsonPath = join(process.cwd(), 'vercel.json');
+          if (spaRewrites.length > 0 && existsSync(vercelJsonPath)) {
+            try {
+              const parsed = JSON.parse(readFileSync(vercelJsonPath, 'utf-8'));
+              const missing = findMissingVercelRewrites(parsed, spaRewrites);
+              if (missing.length > 0) {
+                console.warn(
+                  `[sendary] vercel.json is missing ${missing.length} static SPA rewrite rule(s):\n` +
+                    missing
+                      .map(
+                        (rule) =>
+                          `  { "source": ${JSON.stringify(rule.source)}, "destination": ${JSON.stringify(rule.destination)} }`,
+                      )
+                      .join('\n'),
+                );
+              }
+            } catch {
+              // Ignore invalid JSON; user will see Vercel CLI diagnostics
+            }
+          }
+        }
 
         const apiRoutes = await compileApiRoutes({
           ...compilerOptions,
@@ -340,6 +382,7 @@ export function sendaryBuild(
             outDir,
             routes: renderedRoutes,
             ssrRoutes: serverBuild?.routes ?? [],
+            spaRoutes,
             apiRoutes: serverBuild?.apiRoutes ?? [],
             serverOutDir: serverBuild?.outDir,
             serverEntry: serverBuild?.entryFile,
@@ -362,6 +405,7 @@ export function sendaryBuild(
               staticManifest,
               serverBuild?.routes ?? [],
               serverBuild?.apiRoutes ?? [],
+              spaRoutes,
             ),
           );
         }

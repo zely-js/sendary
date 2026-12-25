@@ -60,6 +60,9 @@ export async function createStaticProps(
     spinner.message = `Generating static data - collecting pages (${pageName})`;
 
     const page = pages[pageName];
+    if (page.renderMode === 'spa') {
+      continue;
+    }
     const moduleUrl = pathToFileURL(page.server).href;
     const data = await import(moduleUrl);
     if (data[PAGE_DYNAMIC_EXPORT] === true || data[PAGE_SERVER_SIDE_DATA_FUNCTION]) {

@@ -60,6 +60,10 @@ export function createPageDataMiddleware(findPage: (url: string) => PageManifest
       return res.end(JSON.stringify({ props: {}, status: 404 }));
     }
 
+    if (pageManifest.renderMode === 'spa') {
+      return res.end(JSON.stringify({ props: {}, status: 200 }));
+    }
+
     try {
       const moduleUrl = pathToFileURL(pageManifest.buildServerPath).href;
       const serverModule: ServerModule = await import(`${moduleUrl}?v=${Date.now()}`);

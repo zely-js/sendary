@@ -166,13 +166,16 @@ router
       React.createElement(RouterProvider, { router }, React.createElement(App, null)),
     );
 
-    if (import.meta.env.PROD) {
-      ReactDOM.hydrateRoot(document.getElementById('_app'), mainComponent);
-    } else {
-      const root = ReactDOM.createRoot(document.getElementById('_app'));
+    const container = document.getElementById('_app');
+    if (import.meta.env.PROD && container?.hasChildNodes()) {
+      ReactDOM.hydrateRoot(container, mainComponent);
+    } else if (container) {
+      const root = ReactDOM.createRoot(container);
       root.render(mainComponent);
 
-      hide();
+      if (import.meta.env.DEV) {
+        hide();
+      }
     }
 
     scheduleIdlePreload();

@@ -22,6 +22,7 @@ import { escapeJsonForHtml, normalizeRouteKey } from '~/utils/url';
 import { isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { resetIslandCounter } from '~/components/Island';
 import { runWithSSRContext, SSRRenderContext } from '~/ssr/context';
+import { getSpaShellPath, isDynamicRoute } from '~/ssr/adapters';
 import { TrailingSlashPolicy } from '~/config/types';
 import {
   RedirectResult,
@@ -337,6 +338,37 @@ export const serverRendering = (
  * Renders every compiled page to HTML and writes the static output.
  * https://sendary.vercel.app/docs/build-app
  */
+export function renderSpaShell({
+  template,
+  cssFiles,
+  scripts,
+  base,
+}: {
+  template: string;
+  cssFiles: string[];
+  scripts: string[];
+  base?: string;
+}): string {
+  const insert: string[] = [];
+
+  for (const cssChunk of cssFiles) {
+    insert.push(`<link rel="stylesheet" href="${withBase(base, cssChunk)}" />`);
+  }
+
+  for (const script of scripts) {
+    insert.push(`<link rel="modulepreload" href="${withBase(base, script)}"></link>`);
+  }
+
+  insert.push(
+    `<script id="__SENDARY_DATA__" type="application/json">${escapeJsonForHtml({ spa: true })}</script>`,
+  );
+
+  return template.replace(/<head[^>]*>([\s\S]*?)<\/head>/i, (match, inner) => {
+    const attributes = match.match(/<head([^>]*)>/i)?.[1] || '';
+    return `<head${attributes}>${insert.join('')}\n${inner}</head>`;
+  });
+}
+
 function renderRedirectHtml(destination: string): string {
   const escapedAttr = destination
     .replace(/&/g, '&amp;')
@@ -374,6 +406,7 @@ export async function createStaticHTML(
     trailingSlash?: TrailingSlashPolicy;
     notFoundRoutes?: Set<string>;
     redirects?: Map<string, RedirectResult['redirect']>;
+    spaRoutes?: string[];
     onRoutesResolved?: (routes: string[]) => void | Promise<void>;
     onPageRendered?: (ctx: {
       route: string;
@@ -447,6 +480,34 @@ export async function createStaticHTML(
     }
 
     const page = pages[pageName];
+    if (page.renderMode === 'spa') {
+      const compiledFile = relative(process.cwd(), page.client).replace(/\\/g, '/');
+      const cssFiles = collectCssFiles(manifest, compiledFile);
+      const scripts = collectJavaScriptFiles(manifest, compiledFile);
+      const layoutKeys = resolveLayoutChain(pageName, allPageKeys);
+      const pageLayouts = await Promise.all(layoutKeys.map(loadLayoutByKey));
+      const chainCss = pageLayouts.flatMap((l) => l.css);
+      const chainScripts = pageLayouts.map((l) => l.script).filter(Boolean) as string[];
+
+      const dynamic = isDynamicRoute(pageName);
+      const route = dynamic ? getSpaShellPath(pageName) : normalizeRouteKey(pageName);
+      const outSpaFile = dynamic
+        ? join(outdir, route.replace(/^\/+/, ''))
+        : getHtmlOutput(outdir, route, false, options?.trailingSlash);
+
+      const html = renderSpaShell({
+        template,
+        cssFiles: getUniqueArray([...cssFiles, ...chainCss]),
+        scripts: getUniqueArray([...chainScripts, ...scripts].filter(Boolean)),
+        base: options?.base,
+      });
+
+      await mkdir(dirname(outSpaFile), { recursive: true });
+      await writeFile(outSpaFile, html);
+      options?.spaRoutes?.push(pageName);
+      continue;
+    }
+
     let paramsList: Record<string, string>[] | null;
 
     if (options?.paramsCache?.has(pageName)) {

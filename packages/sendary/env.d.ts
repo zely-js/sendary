@@ -17,7 +17,7 @@ declare module '$sendary-manifest' {
     optionalCatchAllParams?: string[];
     buildPath: string;
     buildServerPath: string;
-    renderMode?: 'ssg' | 'ssr';
+    renderMode?: 'ssg' | 'ssr' | 'spa';
     layouts?: string[];
     allowedParams?: Record<string, string[]>;
   }

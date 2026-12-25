@@ -271,6 +271,58 @@ export interface VercelRewriteRule {
   destination: string;
 }
 
+export function isDynamicRoute(route: string): boolean {
+  return route.includes('[');
+}
+
+function stripPageExtension(route: string): string {
+  return route.replace(/\.(tsx|jsx|ts|js|mdx|md)$/i, '');
+}
+
+/**
+ * Computes the static SPA shell HTML path (e.g. `/_spa/__project__/settings.html`)
+ * for a dynamic SPA route (`export const renderMode = 'spa'`).
+ */
+export function getSpaShellPath(route: string): string {
+  const withoutExt = stripPageExtension(route);
+  const withoutIndex =
+    withoutExt === '/index' ? '/index' : withoutExt.replace(/\/index$/, '');
+  const sanitized = withoutIndex
+    .replace(/\[\[\.\.\.([^\]]+)\]\]/g, '__$1__')
+    .replace(/\[\.\.\.([^\]]+)\]/g, '__$1__')
+    .replace(/\[([^\]]+)\]/g, '__$1__');
+  const normalized = sanitized.startsWith('/') ? sanitized : `/${sanitized}`;
+  return `/_spa${normalized === '/' ? '/index' : normalized}.html`;
+}
+
+function toVercelRewriteSource(route: string): string {
+  const withoutExt = stripPageExtension(route);
+  const withoutIndex = withoutExt === '/index' ? '/' : withoutExt.replace(/\/index$/, '');
+  return (
+    withoutIndex
+      .replace(/\/\[\[\.\.\.([^\]]+)\]\]/g, '/:$1*')
+      .replace(/\/\[\.\.\.([^\]]+)\]/g, '/:$1*')
+      .replace(/\[([^\]]+)\]/g, ':$1') || '/'
+  );
+}
+
+/**
+ * Converts dynamic SPA routes (`renderMode = 'spa'`) into Vercel static CDN
+ * rewrite rules pointing to each route's pre-built `/_spa/*.html` shell.
+ */
+export function createVercelSpaRewrites(spaRoutes: string[]): VercelRewriteRule[] {
+  const rules: VercelRewriteRule[] = [];
+  const seen = new Set<string>();
+  for (const route of spaRoutes) {
+    if (!isDynamicRoute(route)) continue;
+    const source = toVercelRewriteSource(route);
+    if (seen.has(source)) continue;
+    seen.add(source);
+    rules.push({ source, destination: getSpaShellPath(route) });
+  }
+  return rules;
+}
+
 /**
  * Converts Sendary SSR/API route patterns into Vercel `vercel.json` rewrite rules.
  */
@@ -279,18 +331,6 @@ export function createVercelRewrites(
   apiRoutes: string[] = [],
   destination = '/api/ssr',
 ): VercelRewriteRule[] {
-  const toVercelSource = (route: string) => {
-    const withoutExt = route.replace(/\.[^/.]+$/, '');
-    const withoutIndex =
-      withoutExt === '/index' ? '/' : withoutExt.replace(/\/index$/, '');
-    return (
-      withoutIndex
-        .replace(/\/\[\[\.\.\.([^\]]+)\]\]/g, '/:$1*')
-        .replace(/\/\[\.\.\.([^\]]+)\]/g, '/:$1*')
-        .replace(/\[([^\]]+)\]/g, ':$1') || '/'
-    );
-  };
-
   const rules: VercelRewriteRule[] = [];
   const seen = new Set<string>();
   const pushRule = (source: string) => {
@@ -303,10 +343,10 @@ export function createVercelRewrites(
     pushRule('/_sendary/data');
   }
   for (const route of routes) {
-    pushRule(toVercelSource(route));
+    pushRule(toVercelRewriteSource(route));
   }
   for (const apiRoute of apiRoutes) {
-    pushRule(toVercelSource(apiRoute));
+    pushRule(toVercelRewriteSource(apiRoute));
   }
   return rules;
 }
