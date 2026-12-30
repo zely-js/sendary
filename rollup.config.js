@@ -26,7 +26,21 @@ for (const pkg of buildPkgs) {
       plugins: [dts({ tsconfig: join(buildBase, 'tsconfig.json') })],
       external: [
         ...Object.keys(packageJSON.dependencies || {}),
+        ...Object.keys(packageJSON.peerDependencies || {}),
         ...Object.keys(packageJSON.devDependencies || {}),
+        '$sendary-router',
+        '$sendary-manifest',
+        '$sendary-client',
+        '$sendary-pages',
+        '$sendary-docs-config',
+        '$sendary-docs-theme',
+        'sendary/Link',
+        'sendary/Head',
+        'sendary/Image',
+        'sendary/Island',
+        'sendary/content',
+        'sendary/server',
+        'sendary/router',
       ],
     });
   }

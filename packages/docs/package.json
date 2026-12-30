@@ -1,0 +1,63 @@
+{
+  "name": "@sendary/docs",
+  "version": "0.1.0",
+  "description": "VitePress-like documentation framework powered by Sendary",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "sendary-docs": "./dist/cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zely-js/sendary.git"
+  },
+  "homepage": "https://sendary.vercel.app",
+  "files": [
+    "dist",
+    "pages",
+    "styles",
+    "env.d.ts"
+  ],
+  "dependencies": {
+    "@mdx-js/mdx": "^3.0.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "rehype-pretty-code": "^0.13.1",
+    "remark-gfm": "^4.0.0",
+    "remixicon": "^4.0.0",
+    "sendary": "^2.0.0-beta.6",
+    "shiki": "^1.2.2"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0",
+    "vite": "^6.0.0 || ^7.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.9",
+    "@types/react-dom": "^19.1.7",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "vite": "^7.3.7"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "require": "./dist/client.js",
+      "import": "./dist/client.mjs"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "require": "./dist/server.js",
+      "import": "./dist/server.mjs"
+    },
+    "./styles/*": "./styles/*",
+    "./package.json": "./package.json",
+    "./env.d.ts": "./env.d.ts"
+  }
+}

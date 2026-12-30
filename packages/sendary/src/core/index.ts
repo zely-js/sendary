@@ -20,11 +20,12 @@ export function writePagesModule(dist: string, pages: CompiledPages) {
 export function initialize(
   dist: string = join(process.cwd(), '.sendary'),
   pages: CompiledPages,
+  customHtml?: string | (() => string),
 ) {
   mkdirSync(dist, { recursive: true });
   writeFileSync(
     join(dist, 'index.html'),
-    getIndexHtml()
+    getIndexHtml(customHtml)
       .replace('%body%', '<div id="_app"></div>')
       .replace('%head%', '<script src="/.sendary/client.js" type="module"></script>'),
   );

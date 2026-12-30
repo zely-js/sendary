@@ -25,6 +25,32 @@ const _nodefs = require("node:fs");
 const _glob = /*#__PURE__*/ _interop_require_wildcard(require("glob"));
 const _nodepath = require("node:path");
 const _sp1 = require("sp:1");
+function asyncGeneratorStep(gen, resolve, reject, _next, _throw, key, arg) {
+    try {
+        var info = gen[key](arg);
+        var value = info.value;
+    } catch (error) {
+        reject(error);
+        return;
+    }
+    if (info.done) resolve(value);
+    else Promise.resolve(value).then(_next, _throw);
+}
+function _async_to_generator(fn) {
+    return function() {
+        var self = this, args = arguments;
+        return new Promise(function(resolve, reject) {
+            var gen = fn.apply(self, args);
+            function _next(value) {
+                asyncGeneratorStep(gen, resolve, reject, _next, _throw, "next", value);
+            }
+            function _throw(err) {
+                asyncGeneratorStep(gen, resolve, reject, _next, _throw, "throw", err);
+            }
+            _next(undefined);
+        });
+    };
+}
 function _define_property(obj, key, value) {
     if (key in obj) {
         Object.defineProperty(obj, key, {
@@ -108,60 +134,70 @@ const buildPkgs = _glob.globSync([
     'packages/**/*/build.json'
 ]);
 const isProd = !process.argv.includes('--dev');
-for (const pkg of buildPkgs){
-    console.log(`> ${(0, _nodepath.join)(process.cwd(), pkg)}`);
-    const config = JSON.parse((0, _nodefs.readFileSync)((0, _nodepath.join)(process.cwd(), pkg), 'utf-8'));
-    const buildBase = (0, _nodepath.dirname)(pkg);
-    const outdir = (0, _nodepath.join)(buildBase, 'dist');
-    const outdirTypes = (0, _nodepath.join)(buildBase, 'types');
-    if ((0, _nodefs.existsSync)(outdir)) {
-        (0, _nodefs.rmSync)(outdir, {
-            recursive: true,
-            force: true
-        });
-    }
-    if ((0, _nodefs.existsSync)(outdirTypes)) {
-        (0, _nodefs.rmSync)(outdirTypes, {
-            recursive: true,
-            force: true
-        });
-    }
-    const baseConfig = {
-        entryPoints: config.map((entry)=>(0, _nodepath.join)(buildBase, entry)),
-        logLevel: 'info',
-        platform: 'node',
-        outbase: (0, _nodepath.join)(buildBase, './src'),
-        outdir: (0, _nodepath.join)(buildBase, './dist'),
-        metafile: true,
-        external: [
-            '$sendary-manifest',
-            '$sendary-client',
-            '$sendary-router',
-            '$sendary-pages'
-        ],
-        jsx: 'automatic',
-        plugins: [
-            (0, _esbuildnodeexternals.nodeExternalsPlugin)({
-                packagePath: (0, _nodepath.join)(buildBase, 'package.json')
-            }),
-            _sp1.esmSplitCodeToCjs
-        ]
-    };
-    console.log(outdir);
-    const esmBuild = ()=>(0, _esbuild.build)(_object_spread_props(_object_spread({}, baseConfig), {
-            format: 'esm',
-            bundle: true,
-            chunkNames: 'chunks/[hash]',
-            minifySyntax: true,
-            outExtension: {
-                '.js': '.mjs'
-            },
-            define: {
-                __DEV__: (!isProd).toString()
+const run = ()=>_async_to_generator(function*() {
+        const tasks = [];
+        for (const pkg of buildPkgs){
+            console.log(`> ${(0, _nodepath.join)(process.cwd(), pkg)}`);
+            const config = JSON.parse((0, _nodefs.readFileSync)((0, _nodepath.join)(process.cwd(), pkg), 'utf-8'));
+            const buildBase = (0, _nodepath.dirname)(pkg);
+            const outdir = (0, _nodepath.join)(buildBase, 'dist');
+            const outdirTypes = (0, _nodepath.join)(buildBase, 'types');
+            if ((0, _nodefs.existsSync)(outdir)) {
+                (0, _nodefs.rmSync)(outdir, {
+                    recursive: true,
+                    force: true
+                });
             }
-        }));
-    esmBuild();
-}
+            if ((0, _nodefs.existsSync)(outdirTypes)) {
+                (0, _nodefs.rmSync)(outdirTypes, {
+                    recursive: true,
+                    force: true
+                });
+            }
+            const baseConfig = {
+                entryPoints: config.map((entry)=>(0, _nodepath.join)(buildBase, entry)),
+                logLevel: 'info',
+                platform: 'node',
+                outbase: (0, _nodepath.join)(buildBase, './src'),
+                outdir: (0, _nodepath.join)(buildBase, './dist'),
+                metafile: true,
+                external: [
+                    '$sendary-manifest',
+                    '$sendary-client',
+                    '$sendary-router',
+                    '$sendary-pages',
+                    '$sendary-docs-config',
+                    '$sendary-docs-theme'
+                ],
+                jsx: 'automatic',
+                plugins: [
+                    (0, _esbuildnodeexternals.nodeExternalsPlugin)({
+                        packagePath: (0, _nodepath.join)(buildBase, 'package.json')
+                    }),
+                    _sp1.esmSplitCodeToCjs
+                ]
+            };
+            console.log(outdir);
+            const esmBuild = ()=>(0, _esbuild.build)(_object_spread_props(_object_spread({}, baseConfig), {
+                    format: 'esm',
+                    bundle: true,
+                    chunkNames: 'chunks/[hash]',
+                    minifySyntax: true,
+                    outExtension: {
+                        '.js': '.mjs'
+                    },
+                    define: {
+                        __DEV__: (!isProd).toString()
+                    }
+                }));
+            tasks.push(esmBuild());
+        }
+        yield Promise.all(tasks);
+    })();
+run().catch((err)=>{
+    console.error(err);
+    process.exit(1);
+});
 
 }),
 /* [1] scripts\splitting.ts */

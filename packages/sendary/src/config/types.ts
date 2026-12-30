@@ -138,10 +138,16 @@ export interface BuildEndHookContext {
 export interface BaseConfig {
   compileOptions?: CompileOptions;
   /**
-   * Directory containing page files (relative to project root or absolute).
+   * Directory or layered directories containing page files (relative to project root or absolute).
+   * Later directories override earlier ones when routes collide.
    * @default 'pages'
    */
-  pagesDir?: string;
+  pagesDir?: string | string[];
+  /**
+   * Custom HTML template used when `<cwd>/index.html` does not exist.
+   * Supports `%head%` and `%body%` placeholders.
+   */
+  html?: string | (() => string);
   /**
    * File extensions treated as pages.
    * @default ['.tsx', '.jsx', '.ts', '.js']
@@ -232,10 +238,10 @@ export interface BaseConfig {
  */
 export interface CompileOptions {
   /**
-   * Directory containing page files.
+   * Directory or layered directories containing page files.
    * @default 'pages'
    */
-  pagesDir?: string;
+  pagesDir?: string | string[];
   /**
    * File extensions treated as pages.
    */
@@ -273,4 +279,12 @@ export interface CompileOptions {
    * Path aliases forwarded from Vite's `resolve.alias`.
    */
   aliases?: Array<{ find: string | RegExp; replacement: string }>;
+  /**
+   * Additional module specifiers marked external in page/API esbuild bundles.
+   */
+  external?: string[];
+  /**
+   * Additional esbuild plugins appended to page/API compilation builds.
+   */
+  esbuildPlugins?: import('esbuild').Plugin[];
 }

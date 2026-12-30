@@ -7,19 +7,31 @@ export function invalidateIndexHtmlCache() {
   cache = null;
 }
 
-export function getIndexHtml(): string {
+export function getIndexHtml(customHtml?: string | (() => string)): string {
   const cwd = process.cwd();
   const path = join(cwd, 'index.html');
   const exists = existsSync(path);
   const mtimeMs = exists ? statSync(path).mtimeMs : null;
 
-  if (cache && cache.cwd === cwd && cache.mtimeMs === mtimeMs) {
+  if (exists) {
+    if (cache && cache.cwd === cwd && cache.mtimeMs === mtimeMs) {
+      return cache.html;
+    }
+
+    const html = readFileSync(path, 'utf-8');
+    cache = { cwd, mtimeMs, html };
+    return html;
+  }
+
+  if (customHtml !== undefined) {
+    return typeof customHtml === 'function' ? customHtml() : customHtml;
+  }
+
+  if (cache && cache.cwd === cwd && cache.mtimeMs === null) {
     return cache.html;
   }
 
-  const html = exists
-    ? readFileSync(path, 'utf-8')
-    : `<!doctype html>
+  const html = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -31,7 +43,7 @@ export function getIndexHtml(): string {
   </body>
 </html>`;
 
-  cache = { cwd, mtimeMs, html };
+  cache = { cwd, mtimeMs: null, html };
 
   return html;
 }

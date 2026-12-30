@@ -210,7 +210,7 @@ export function sendaryBuild(
         outdir: compileOutDir,
       });
       sharedState.pages = pages;
-      initialize(compileOutDir, pages);
+      initialize(compileOutDir, pages, baseConfig.html);
 
       config.build.rollupOptions ??= {};
       config.build.rollupOptions.input ??= {};

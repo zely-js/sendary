@@ -40,6 +40,28 @@ type PreparedPage = {
 
 export type CompileTarget = 'all' | 'client' | 'server';
 
+function resolveOwnerPagesDir(
+  filename: string,
+  pagesDirOption: string | string[] | undefined,
+  cwd: string,
+): string {
+  const dirs = !pagesDirOption
+    ? [join(cwd, 'pages')]
+    : (Array.isArray(pagesDirOption) ? pagesDirOption : [pagesDirOption]).map((dir) =>
+        isAbsolute(dir) ? dir : join(cwd, dir),
+      );
+  const normalizedFile = normalizePath(resolve(cwd, filename));
+  for (let i = dirs.length - 1; i >= 0; i -= 1) {
+    const candidate = normalizePath(dirs[i]);
+    if (
+      normalizedFile.startsWith(candidate.endsWith('/') ? candidate : `${candidate}/`)
+    ) {
+      return dirs[i];
+    }
+  }
+  return dirs[0] ?? join(cwd, 'pages');
+}
+
 async function preparePage(
   filename: string,
   options: CompileOptions,
@@ -51,10 +73,7 @@ async function preparePage(
     filename,
   );
 
-  const pagesDirOption = options.pagesDir ?? 'pages';
-  const basePagesDir = isAbsolute(pagesDirOption)
-    ? pagesDirOption
-    : join(cwd, pagesDirOption);
+  const basePagesDir = resolveOwnerPagesDir(filename, options.pagesDir, cwd);
 
   const hasStaticProps = exports.includes(PAGE_STATIC_DATA_FUNCTION);
   const hasStaticParams = exports.includes(PAGE_STATIC_PARAMS_FUNCTION);
@@ -84,6 +103,8 @@ async function preparePage(
         ? 'ssr'
         : 'ssg';
 
+  const outdirectory = options.outdir ?? join(cwd, '.sendary');
+
   const intermediateFiles = await generateOriginalServerFile(
     filename,
     {
@@ -95,11 +116,11 @@ async function preparePage(
       renderMode: hasRenderMode,
     },
     cwd,
-    pagesDirOption,
+    basePagesDir,
+    outdirectory,
   );
 
   const relativeFilename = relative(basePagesDir, filename);
-  const outdirectory = options.outdir ?? join(cwd, '.sendary');
 
   return {
     filename,
@@ -147,6 +168,7 @@ export async function compilePageBatch(
           ),
           outdir: outdirectory,
           packages: 'external',
+          external: options.external,
           sourcemap: options.sourcemap === false ? false : 'inline',
           format: 'esm',
           platform: 'browser',
@@ -160,6 +182,7 @@ export async function compilePageBatch(
             stripServerExportsPlugin(pages.map((page) => page.filename)),
             sideEffectPlugin(options),
             assetPlugin(undefined, ignoreAssets, options),
+            ...(options.esbuildPlugins ?? []),
           ],
         })
       : null,
@@ -178,6 +201,7 @@ export async function compilePageBatch(
           outdir: outdirectory,
           outExtension: { '.js': '.mjs' },
           packages: 'external',
+          external: options.external,
           format: 'esm',
           platform: 'node',
           treeShaking: true,
@@ -190,6 +214,7 @@ export async function compilePageBatch(
             sideEffectPlugin(options),
             assetPlugin(undefined, true, options),
             vmPlugin(),
+            ...(options.esbuildPlugins ?? []),
           ],
         })
       : null,
@@ -260,13 +285,10 @@ export async function compileApiRouteBatch(
   if (filenames.length === 0) return {};
 
   const cwd = process.cwd();
-  const pagesDirOption = options.pagesDir ?? 'pages';
-  const basePagesDir = isAbsolute(pagesDirOption)
-    ? pagesDirOption
-    : join(cwd, pagesDirOption);
   const outdirectory = options.outdir ?? join(cwd, '.sendary');
 
   const entries = filenames.map((filename) => {
+    const basePagesDir = resolveOwnerPagesDir(filename, options.pagesDir, cwd);
     const relativeFilename = relative(basePagesDir, filename);
     const serverOutfile = join(
       outdirectory,
@@ -290,6 +312,7 @@ export async function compileApiRouteBatch(
     outdir: outdirectory,
     outExtension: { '.js': '.mjs' },
     packages: 'external',
+    external: options.external,
     sourcemap: options.sourcemap === false ? false : 'inline',
     format: 'esm',
     platform: 'node',
@@ -303,6 +326,7 @@ export async function compileApiRouteBatch(
       sideEffectPlugin(options),
       assetPlugin(undefined, true, options),
       vmPlugin(),
+      ...(options.esbuildPlugins ?? []),
     ],
   });
 

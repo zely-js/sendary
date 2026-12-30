@@ -1,0 +1,89 @@
+﻿html {
+  --primary-100: #2563eb;
+  --primary-100-dark: #1d4ed8;
+  --primary-100-10: rgba(37, 99, 235, 0.08);
+  --primary-100-20: rgba(37, 99, 235, 0.16);
+  --primary-100-50: rgba(37, 99, 235, 0.12);
+  --primary-200: #3b82f6;
+  --primary-200-50: rgba(59, 130, 246, 0.2);
+  --primary-300: #bfdbfe;
+
+  --accent-100: #18181b;
+  --accent-200: #27272a;
+  --accent-300: #3f3f46;
+
+  --text-100: #18181b;
+  --text-200: #3f3f46;
+  --text-300: #71717a;
+  --text-400: #a1a1aa;
+
+  --bg-100: #ffffff;
+  --bg-100-50: rgba(255, 255, 255, 0.94);
+  --bg-200: #fafafa;
+  --bg-200-dark: #f4f4f5;
+  --bg-250: #f4f4f5;
+  --bg-200-light: #e4e4e7;
+  --bg-300: #d4d4d8;
+  --bg-400: #a1a1aa;
+
+  --border-subtle: #e4e4e7;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
+
+  --progress-bar-bg: linear-gradient(90deg, #2563eb 0%, #3b82f6 100%);
+  --progress-bar-glow: 0 0 8px rgba(37, 99, 235, 0.45);
+
+  --header-fade-gradient: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.045) 0%,
+    rgba(0, 0, 0, 0.015) 45%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+html.dark {
+  --primary-100: #60a5fa;
+  --primary-100-dark: #93c5fd;
+  --primary-100-10: rgba(96, 165, 250, 0.1);
+  --primary-100-20: rgba(96, 165, 250, 0.2);
+  --primary-100-50: rgba(96, 165, 250, 0.14);
+  --primary-200: #93c5fd;
+  --primary-200-50: rgba(147, 197, 253, 0.2);
+  --primary-300: #1e3a8a;
+
+  --accent-100: #fafafa;
+  --accent-200: #e4e4e7;
+  --accent-300: #d4d4d8;
+
+  --text-100: #f4f4f5;
+  --text-200: #d4d4d8;
+  --text-300: #a1a1aa;
+  --text-400: #71717a;
+
+  --bg-100: #111113;
+  --bg-100-50: rgba(17, 17, 19, 0.94);
+  --bg-200: #18181b;
+  --bg-200-dark: #0c0c0e;
+  --bg-200-light: #27272a;
+  --bg-250: #222226;
+  --bg-300: #3f3f46;
+  --bg-400: #52525b;
+
+  --border-subtle: #27272a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  --progress-bar-bg: linear-gradient(90deg, #60a5fa 0%, #93c5fd 60%, #dbeafe 100%);
+  --progress-bar-glow:
+    0 0 10px rgba(96, 165, 250, 0.8),
+    0 0 4px rgba(191, 219, 254, 0.9);
+
+  --header-fade-gradient: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.32) 0%,
+    rgba(0, 0, 0, 0.11) 45%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}

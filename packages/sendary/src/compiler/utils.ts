@@ -57,7 +57,9 @@ export async function analyzePageExports(
     for (const entry of Object.values(exportEntry.entries)) {
       const exportName = entry.exportName;
 
-      if (exportName?.name) {
+      if (exportName?.name === 'default') {
+        exports.push('__default');
+      } else if (exportName?.name) {
         exports.push(exportName.name);
       } else if (exportName) {
         exports.push('__default');
@@ -104,12 +106,13 @@ export async function generateOriginalServerFile(
   },
   cwd: string = process.cwd(),
   pagesDir: string = 'pages',
+  outdir?: string,
 ) {
   if (!isAbsolute(filename)) filename = join(cwd, filename);
 
   const basePageDirectory = isAbsolute(pagesDir) ? pagesDir : join(cwd, pagesDir);
   const relativeFilename = relative(basePageDirectory, filename);
-  const outdirectory = join(cwd, '.sendary');
+  const outdirectory = outdir ?? join(cwd, '.sendary');
 
   const funcList: string[] = [];
 

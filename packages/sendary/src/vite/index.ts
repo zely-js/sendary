@@ -1,20 +1,21 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
-import { ConfigEnv, loadEnv, Plugin } from 'vite';
+import { ConfigEnv, loadEnv, Plugin, searchForWorkspaceRoot } from 'vite';
 
 import type { PageManifest } from '$sendary-manifest';
 
 import { BaseConfig, SSRCacheConfig } from '~/config/types';
 import { initialize, writePagesModule } from '~/core';
-import { invalidateIndexHtmlCache } from '~/core/index.html';
+import { getIndexHtml, invalidateIndexHtmlCache } from '~/core/index.html';
 import { writeRoutesDts } from '~/core/routes-dts';
 import {
   compileApiRoutes,
   CompiledApiRouteEntry,
   compilePages,
   CompiledRouteEntry,
+  resolvePagesDirs,
 } from '~/core/routing';
 import { compileApiRouteBatch, compilePageBatch } from '~/compiler';
 import { isApiFile, isPageFile, scanDirectory } from '~/utils/fs';
@@ -234,9 +235,49 @@ export function sendary(options?: BaseConfig): Plugin[] {
     }
   };
 
-  const getPagesDirPath = () => {
-    const dir = options?.pagesDir ?? options?.compileOptions?.pagesDir ?? 'pages';
-    return isAbsolute(dir) ? dir : join(process.cwd(), dir);
+  const getPagesDirPaths = () => {
+    const dir = options?.pagesDir ?? options?.compileOptions?.pagesDir;
+    return resolvePagesDirs(dir);
+  };
+
+  const findOwnerPagesDir = (targetNormalized: string): string | undefined => {
+    const dirs = getPagesDirPaths();
+    for (let i = dirs.length - 1; i >= 0; i -= 1) {
+      const normalized = normalizePath(dirs[i]);
+      if (targetNormalized.startsWith(`${normalized}/`)) {
+        return dirs[i];
+      }
+    }
+    return undefined;
+  };
+
+  const getIndexHtmlPath = () => join(process.cwd(), 'index.html');
+
+  const resolveHtmlTemplate = (): string => {
+    const clientScript = '<script src="/.sendary/client.js" type="module"></script>';
+    let html = getIndexHtml(options?.html);
+    const hasHeadPlaceholder = html.includes('%head%');
+    const hasClientScript = html.includes('/.sendary/client.js');
+
+    if (hasHeadPlaceholder) {
+      html = html.replace('%head%', clientScript);
+    } else if (!hasClientScript) {
+      if (/<\/head>/i.test(html)) {
+        html = html.replace(/<\/head>/i, `  ${clientScript}\n  </head>`);
+      } else {
+        html = `${clientScript}\n${html}`;
+      }
+    }
+
+    return html;
+  };
+
+  const isPathOutside = (targetPath: string, rootDir: string): boolean => {
+    const rel = relative(rootDir, targetPath);
+    return (
+      rel.startsWith('..') ||
+      (rel.length > 0 && resolve(rootDir, rel) !== resolve(targetPath))
+    );
   };
 
   const getCompileOptions = () => ({
@@ -341,6 +382,23 @@ export function sendary(options?: BaseConfig): Plugin[] {
           'sendary/router',
         ];
 
+        const cwd = process.cwd();
+        const pagesDirs = getPagesDirPaths();
+        const needsFsAllow =
+          pagesDirs.some((dir) => isPathOutside(dir, cwd)) || isPathOutside(dist, cwd);
+        if (needsFsAllow) {
+          config.server ??= {};
+          config.server.fs ??= {};
+          const allowSet = new Set<string>(config.server.fs.allow ?? []);
+          allowSet.add(searchForWorkspaceRoot(cwd));
+          allowSet.add(cwd);
+          allowSet.add(dist);
+          for (const dir of pagesDirs) {
+            allowSet.add(dir);
+          }
+          config.server.fs.allow = Array.from(allowSet);
+        }
+
         config.ssr ??= {};
         if (config.ssr.noExternal !== true) {
           const currentNoExternal = config.ssr.noExternal;
@@ -369,8 +427,8 @@ export function sendary(options?: BaseConfig): Plugin[] {
       async transform(code, id, transformOptions) {
         if (transformOptions?.ssr) return null;
         const cleanId = id.split('?')[0];
-        const pagesDir = normalizePath(getPagesDirPath());
-        if (!normalizePath(cleanId).startsWith(pagesDir + '/')) return null;
+        const normalizedCleanId = normalizePath(cleanId);
+        if (!findOwnerPagesDir(normalizedCleanId)) return null;
         if (!/\.(tsx|jsx|ts|js)$/.test(cleanId)) return null;
 
         const result = await stripServerExports(code, cleanId);
@@ -384,18 +442,20 @@ export function sendary(options?: BaseConfig): Plugin[] {
         await pageRefreshChain;
 
         const targetNormalized = normalizePath(file);
-        const indexHtmlPath = normalizePath(join(process.cwd(), 'index.html'));
+        const indexHtmlPath = normalizePath(getIndexHtmlPath());
         if (targetNormalized === indexHtmlPath) {
           invalidateIndexHtmlCache();
-          if (_pages) initialize(dist, _pages);
+          if (_pages) initialize(dist, _pages, options?.html);
           server.ws.send({ type: 'full-reload' });
           return [];
         }
 
-        const pagesDirectory = getPagesDirPath();
-        const normalizedPagesDir = normalizePath(pagesDirectory);
-        const isInsidePages = targetNormalized.startsWith(`${normalizedPagesDir}/`);
-        const isInsideApi = targetNormalized.startsWith(`${normalizedPagesDir}/api/`);
+        const pagesDirectories = getPagesDirPaths();
+        const ownerPagesDir = findOwnerPagesDir(targetNormalized);
+        const isInsidePages = Boolean(ownerPagesDir);
+        const isInsideApi = ownerPagesDir
+          ? targetNormalized.startsWith(`${normalizePath(ownerPagesDir)}/api/`)
+          : false;
 
         const affectedApiRouteKeys = apiDepToRouteKeys.get(targetNormalized);
         if (isInsideApi || (affectedApiRouteKeys && affectedApiRouteKeys.size > 0)) {
@@ -531,9 +591,9 @@ export function sendary(options?: BaseConfig): Plugin[] {
           (await server.moduleGraph.getModuleByUrl('$sendary-pages'))?.id ?? null,
         );
 
-        const pagesFiles = existsSync(pagesDirectory)
-          ? scanDirectory(pagesDirectory).map((p) => normalizePath(p))
-          : [];
+        const pagesFiles = pagesDirectories.flatMap((dir) =>
+          existsSync(dir) ? scanDirectory(dir).map((p) => normalizePath(p)) : [],
+        );
 
         // Find all pages affected by the changed file (either directly or via dependencies)
         const affectedPages: Array<{
@@ -552,9 +612,9 @@ export function sendary(options?: BaseConfig): Plugin[] {
           }
         }
 
-        if (pagesFiles.includes(targetNormalized)) {
+        if (pagesFiles.includes(targetNormalized) && ownerPagesDir) {
           const compiledFile = changeExtension(
-            join(process.cwd(), '.sendary', 'client', relative(pagesDirectory, file)),
+            join(dist, 'client', relative(ownerPagesDir, file)),
             '.js',
           );
           for (const page of Object.values(_pages)) {
@@ -601,7 +661,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         if (sharedState.isBuildInternalServer && sharedState.pages) {
           _pages = sharedState.pages;
           rebuildDepIndex(_pages);
-          initialize(options?.compileOptions?.outdir, _pages);
+          initialize(options?.compileOptions?.outdir, _pages, options?.html);
           return;
         }
 
@@ -612,7 +672,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
         _apiRoutes = await compileApiRoutes(getCompileOptions());
         rebuildApiIndex(_apiRoutes);
 
-        initialize(options?.compileOptions?.outdir, _pages);
+        initialize(options?.compileOptions?.outdir, _pages, options?.html);
 
         const command = env?.command ?? server.config?.command;
         if (command === 'serve') {
@@ -620,12 +680,13 @@ export function sendary(options?: BaseConfig): Plugin[] {
           resolvedEnvDir = server.config?.envDir || server.config?.root || resolvedEnvDir;
           syncDevEnv(resolvedMode, resolvedEnvDir);
           const refreshApiRoutesIfNeeded = async (changedFile: string) => {
-            const pagesDir = getPagesDirPath();
             const normalizedChanged = normalizePath(changedFile);
-            const normalizedApiDir = `${normalizePath(pagesDir)}/api/`;
+            const matchedDir = findOwnerPagesDir(normalizedChanged);
+            if (!matchedDir) return;
+            const normalizedApiDir = `${normalizePath(matchedDir)}/api/`;
             if (
               normalizedChanged.startsWith(normalizedApiDir) ||
-              isApiFile(changedFile, pagesDir, getCompileOptions())
+              isApiFile(changedFile, matchedDir, getCompileOptions())
             ) {
               try {
                 _apiRoutes = await compileApiRoutes(getCompileOptions());
@@ -641,13 +702,12 @@ export function sendary(options?: BaseConfig): Plugin[] {
             changedFile: string,
             event: 'add' | 'unlink' | 'unlinkDir',
           ) => {
-            const pagesDir = getPagesDirPath();
             const normalizedChanged = normalizePath(changedFile);
-            const normalizedPagesDir = normalizePath(pagesDir);
+            const matchedDir = findOwnerPagesDir(normalizedChanged);
 
             if (
-              !normalizedChanged.startsWith(`${normalizedPagesDir}/`) ||
-              normalizedChanged.startsWith(`${normalizedPagesDir}/api/`)
+              !matchedDir ||
+              normalizedChanged.startsWith(`${normalizePath(matchedDir)}/api/`)
             ) {
               return;
             }
@@ -659,7 +719,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
                       page?.source &&
                       normalizePath(page.source).startsWith(`${normalizedChanged}/`),
                   )
-                : isPageFile(changedFile, pagesDir, getCompileOptions()) ||
+                : isPageFile(changedFile, matchedDir, getCompileOptions()) ||
                   (event === 'unlink' &&
                     Object.values(_pages || {}).some(
                       (page) => page?.source && isSamePath(page.source, changedFile),
@@ -773,11 +833,53 @@ export function sendary(options?: BaseConfig): Plugin[] {
             '/.sendary/__page_data',
             createPageDataMiddleware(findPage),
           );
+
+          return () => {
+            server.middlewares.use(async (req, res, next) => {
+              if (existsSync(getIndexHtmlPath())) {
+                return next();
+              }
+              if (req.method !== 'GET' && req.method !== 'HEAD') {
+                return next();
+              }
+              const rawUrl = req.url || '/';
+              const urlPath = rawUrl.split('?')[0];
+              if (
+                urlPath.startsWith('/@') ||
+                urlPath.startsWith('/.sendary/') ||
+                urlPath.startsWith('/node_modules/')
+              ) {
+                return next();
+              }
+              const accept = req.headers.accept || '';
+              if (!accept.includes('text/html') && !accept.includes('*/*')) {
+                return next();
+              }
+              const lastSegment = urlPath.split('/').pop() || '';
+              if (lastSegment.includes('.') && !lastSegment.endsWith('.html')) {
+                return next();
+              }
+
+              try {
+                const html = await server.transformIndexHtml(
+                  rawUrl,
+                  resolveHtmlTemplate(),
+                );
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'text/html; charset=utf-8');
+                res.end(req.method === 'HEAD' ? undefined : html);
+              } catch (err) {
+                next(err);
+              }
+            });
+          };
         }
       },
 
       transformIndexHtml(html) {
-        return html.replace('%body%', '<div id="_app"></div>');
+        return html
+          .replace('%body%', '<div id="_app"></div>')
+          .replace('%head%', '<script src="/.sendary/client.js" type="module"></script>');
       },
 
       resolveId(id) {
@@ -810,9 +912,29 @@ export function sendary(options?: BaseConfig): Plugin[] {
       name: 'sendary:router-resolve',
       enforce: 'pre',
       resolveId(id) {
-        if (id === 'sendary/router') {
+        if (id === 'sendary/router' || id === routerModuleId) {
           return resolvedRouterModuleId;
         }
+      },
+    },
+    {
+      name: 'sendary:virtual-html',
+      enforce: 'pre',
+      resolveId(id) {
+        const indexHtmlPath = resolve(getIndexHtmlPath());
+        if (existsSync(indexHtmlPath)) return null;
+        if (id === 'index.html' || normalizePath(id) === normalizePath(indexHtmlPath)) {
+          return indexHtmlPath;
+        }
+        return null;
+      },
+      load(id) {
+        const indexHtmlPath = resolve(getIndexHtmlPath());
+        if (existsSync(indexHtmlPath)) return null;
+        if (normalizePath(id) === normalizePath(indexHtmlPath)) {
+          return resolveHtmlTemplate();
+        }
+        return null;
       },
     },
     sendaryImagePlugin(),
