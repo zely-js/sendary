@@ -45,17 +45,6 @@
     background-color 0.15s ease,
     border-color 0.15s ease;
 
-  &::after {
-    content: "";
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    height: 24px;
-    background: var(--header-fade-gradient);
-    pointer-events: none;
-  }
-
   .header {
     width: 100%;
     max-width: 1360px;

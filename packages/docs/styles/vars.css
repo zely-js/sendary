@@ -33,13 +33,6 @@
 
   --progress-bar-bg: linear-gradient(90deg, #2563eb 0%, #3b82f6 100%);
   --progress-bar-glow: 0 0 8px rgba(37, 99, 235, 0.45);
-
-  --header-fade-gradient: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.045) 0%,
-    rgba(0, 0, 0, 0.015) 45%,
-    rgba(0, 0, 0, 0) 100%
-  );
 }
 
 html.dark {
@@ -79,11 +72,4 @@ html.dark {
   --progress-bar-glow:
     0 0 10px rgba(96, 165, 250, 0.8),
     0 0 4px rgba(191, 219, 254, 0.9);
-
-  --header-fade-gradient: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.32) 0%,
-    rgba(0, 0, 0, 0.11) 45%,
-    rgba(0, 0, 0, 0) 100%
-  );
 }
