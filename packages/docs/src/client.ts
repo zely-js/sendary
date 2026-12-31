@@ -1,6 +1,7 @@
 export { DocsLayout } from './client/layout';
 export {
   HomePageView,
+  SectionRedirectView,
   DocPageView,
   BlogIndexView,
   BlogPostView,

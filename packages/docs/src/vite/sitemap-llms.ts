@@ -33,7 +33,7 @@ export async function buildSitemapAndLlms(config: ResolvedDocsConfig): Promise<{
   for (const section of config.sections) {
     const directory = section.directory;
 
-    llms.push(`## ${section.title}`);
+    llms.push(`## ${section.label}`);
     llms.push('');
 
     for (const cat of section.category) {

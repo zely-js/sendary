@@ -1,6 +1,8 @@
 export { compileMdx } from './server/mdx/compile';
 export {
   getHomeStaticProps,
+  getSectionIndexStaticParams,
+  getSectionIndexStaticProps,
   getDocStaticParams,
   getDocStaticProps,
   type DocPageParams,

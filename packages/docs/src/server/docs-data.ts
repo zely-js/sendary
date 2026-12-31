@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
-import { notFound } from 'sendary';
+import { notFound, redirect } from 'sendary';
 
 import {
   findPostInSection,
+  findSectionByPath,
   findSectionByTitle,
   getPostsInSection,
 } from '../config/docs-helpers';
@@ -56,6 +57,32 @@ export async function getHomeStaticProps(): Promise<{ compiled: string }> {
     console.warn(`[@sendary/docs] ${(error as Error).message}`);
     return { compiled: '' };
   }
+}
+
+export async function getSectionIndexStaticParams(): Promise<
+  Array<{ category: string }>
+> {
+  const config = getRuntimeConfig();
+  return config.sections.map((section) => ({
+    category: section.title,
+  }));
+}
+
+export async function getSectionIndexStaticProps({
+  params,
+}: {
+  params: { category: string };
+}): Promise<ReturnType<typeof redirect> | ReturnType<typeof notFound>> {
+  const config = getRuntimeConfig();
+  const section =
+    findSectionByTitle(config.sections, params.category) ??
+    findSectionByPath(config.sections, params.category);
+
+  if (!section) {
+    return notFound();
+  }
+
+  return redirect(`/${section.directory}/${section.target}`);
 }
 
 export async function getDocStaticParams(): Promise<DocPageParams[]> {

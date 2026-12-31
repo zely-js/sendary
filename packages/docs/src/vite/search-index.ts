@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin, ResolvedConfig } from 'vite';
 
-import { capitalizeFirstLetter, slugifyHeading } from '../config/docs-helpers';
+import { slugifyHeading } from '../config/docs-helpers';
 import type { ResolvedDocsConfig } from '../config/types';
 import {
   FIELD_BODY,
@@ -241,7 +241,7 @@ export function buildSearchIndexPayload(config: ResolvedDocsConfig): SearchIndex
 
   for (const sectionConfig of config.sections) {
     const directory = sectionConfig.directory;
-    const sectionLabel = capitalizeFirstLetter(sectionConfig.title);
+    const sectionLabel = sectionConfig.label;
 
     for (const category of sectionConfig.category) {
       const categoryDir = category.name.toLowerCase();
@@ -365,7 +365,9 @@ export function createSearchIndexPlugin(
     configureServer(server) {
       const invalidateIfDocChanged = (filePath: string) => {
         const normalized = filePath.replace(/\\/g, '/');
-        const deps = new Set(configDeps().map((d) => d.replace(/\\/g, '/')));
+        const deps = new Set(
+          configDeps().map((d) => path.resolve(rootDir, d).replace(/\\/g, '/')),
+        );
         if (
           normalized.endsWith('.md') ||
           normalized.endsWith('.mdx') ||

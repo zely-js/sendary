@@ -10,8 +10,10 @@ export interface DocsCategoryConfig {
 }
 
 export interface DocsSectionConfig {
-  /** Route prefix and display title (e.g. `'docs'`, `'changelog'`). */
+  /** Route prefix and identifier (e.g. `'docs'`, `'sendary-docs'`, `'changelog'`). */
   title: string;
+  /** Optional display label shown in sidebar switcher, breadcrumbs, and search metadata. */
+  label?: string;
   /** Remixicon name without the `ri-` prefix (e.g. `'book-open-line'`). */
   icon?: string;
   /** Directory containing markdown/MDX files. Defaults to `title.toLowerCase()`. */
@@ -39,6 +41,7 @@ export interface NormalizedDocsCategory {
 
 export interface NormalizedDocsSection {
   title: string;
+  label: string;
   icon?: string;
   directory: string;
   target: string;

@@ -47,6 +47,7 @@ describe('@sendary/docs config and data', () => {
         },
         {
           title: 'changelog',
+          label: 'Changelog',
           target: 'latest',
           categories: [{ name: 'v1', posts: [{ latest: 'v1.0.0' }] }],
         },
@@ -78,6 +79,8 @@ describe('@sendary/docs config and data', () => {
       { slug: 'intro', title: 'Introduction' },
       { slug: 'install', title: 'Installation' },
     ]);
+    expect(resolved.sections[0].label).toBe('Docs');
+    expect(resolved.sections[1].label).toBe('Changelog');
     expect(resolved.sections[0].showInSwitcher).toBe(true);
     expect(resolved.sections[1].showInSwitcher).toBe(false);
     expect(resolved.nav).toEqual([{ type: 'link', title: 'Docs', href: '/docs/intro' }]);

@@ -94,6 +94,8 @@ Welcome to our blog!
 
     const outDir = join(siteDir, 'dist');
     expect(existsSync(join(outDir, 'index.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'docs.html'))).toBe(true);
+    expect(readFileSync(join(outDir, 'docs.html'), 'utf-8')).toContain('/docs/intro');
     expect(existsSync(join(outDir, 'docs', 'intro.html'))).toBe(true);
     expect(existsSync(join(outDir, 'blog', 'index.html'))).toBe(true);
     expect(existsSync(join(outDir, 'blog', 'hello.html'))).toBe(true);

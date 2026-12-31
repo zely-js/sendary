@@ -4,14 +4,21 @@ import { Fragment } from 'react';
 import { Link } from 'sendary/Link';
 import config from '$sendary-docs-config';
 
-import { capitalizeFirstLetter } from '../config/docs-helpers';
+import {
+  capitalizeFirstLetter,
+  findSectionByPath,
+  formatDate,
+} from '../config/docs-helpers';
 import type { BlogPost, NormalizedDocsPost } from '../config/types';
 import { BlogList } from './components/blog-list';
 import { TableOfContents } from './components/tableofcontents';
-import { formatDate } from '../config/docs-helpers';
 import ScrollTop from './lib/scrolltotop';
 import { getPageTitle } from './lib/site';
 import { Content } from './mdx/content';
+
+export function SectionRedirectView() {
+  return null;
+}
 
 export function HomePageView({ props }: { props: { compiled: string } }) {
   const compiled = props?.compiled ?? '';
@@ -174,7 +181,9 @@ export function DocPageView({
   };
 
   const postName = target?.title ?? params.slug;
-  const breadcrumbPath = [params.category, (targetcategory || '').toLowerCase()];
+  const sectionLabel =
+    findSectionByPath(config.sections, params.category)?.label ?? params.category;
+  const breadcrumbPath = [sectionLabel, (targetcategory || '').toLowerCase()];
 
   if (breadcrumbPath[1] !== postName.toLowerCase()) {
     breadcrumbPath.push(postName);

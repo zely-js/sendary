@@ -221,6 +221,12 @@ export async function sendaryDocs(
             : join(rootDir, resolvedConfig.blog.dir),
         );
       }
+      for (const dep of configDeps) {
+        const resolvedDep = resolve(rootDir, dep);
+        if (existsSync(resolvedDep)) {
+          watchDirs.add(resolvedDep);
+        }
+      }
       for (const dir of watchDirs) {
         if (existsSync(dir)) {
           server.watcher.add(dir);
@@ -229,7 +235,7 @@ export async function sendaryDocs(
 
       const onContentChange = async (filePath: string) => {
         const normalized = normalizeFsPath(filePath);
-        const deps = new Set(configDeps.map(normalizeFsPath));
+        const deps = new Set(configDeps.map((d) => normalizeFsPath(resolve(rootDir, d))));
 
         if (!options.config && deps.has(normalized)) {
           try {

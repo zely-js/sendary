@@ -6,7 +6,7 @@ import { Link } from 'sendary/Link';
 import config from '$sendary-docs-config';
 import { LayoutSlot } from '$sendary-docs-theme';
 
-import { capitalizeFirstLetter, findSectionByPath } from '../config/docs-helpers';
+import { findSectionByPath } from '../config/docs-helpers';
 import { CategoryMenu } from './components/category';
 import { DocsSearch } from './components/docs-search';
 import { Header } from './components/header';
@@ -65,7 +65,7 @@ export function DocsLayout({ children }: { children: ReactNode }) {
             >
               <i className="ri-menu-2-line"></i>
               <span>Menu</span>
-              <span className="mobile-docs-bar-badge">{capitalizeFirstLetter(path)}</span>
+              <span className="mobile-docs-bar-badge">{target?.label ?? path}</span>
             </button>
 
             <button
@@ -81,7 +81,7 @@ export function DocsLayout({ children }: { children: ReactNode }) {
           <div className="documentation">
             <aside className={`menu ${mobileSidebarOpen ? 'menu-open' : ''}`}>
               <div className="menu-header-mobile">
-                <h3>{capitalizeFirstLetter(path)} Navigation</h3>
+                <h3>{target?.label ?? path} Navigation</h3>
                 <button
                   className="no-btn close-sidebar-btn"
                   onClick={() => setMobileSidebarOpen(false)}
@@ -123,7 +123,7 @@ export function DocsLayout({ children }: { children: ReactNode }) {
                             <i className={`ri-${section.icon || 'book-open-line'}`}></i>
                           </div>
                           <div className="category-button-text">
-                            <h4>{capitalizeFirstLetter(section.title)}</h4>
+                            <h4>{section.label}</h4>
                           </div>
                         </Link>
                       </div>

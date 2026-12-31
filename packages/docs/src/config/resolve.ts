@@ -36,8 +36,12 @@ function normalizeCategory(cat: DocsCategoryConfig): NormalizedDocsCategory {
 function normalizeSection(section: DocsSectionConfig): NormalizedDocsSection {
   const categories = section.categories ?? section.category ?? [];
   const isChangelog = section.title.toLowerCase() === 'changelog';
+  const label =
+    section.label ||
+    (section.title ? section.title.charAt(0).toUpperCase() + section.title.slice(1) : '');
   return {
     title: section.title,
+    label,
     icon: section.icon,
     directory: section.directory || section.title.toLowerCase(),
     target: section.target,
@@ -90,7 +94,7 @@ export function resolveDocsConfig(
     .filter((s) => s.showInSwitcher)
     .map((s) => ({
       type: 'link' as const,
-      title: s.title.charAt(0).toUpperCase() + s.title.slice(1),
+      title: s.label,
       href: `/${s.title.toLowerCase()}/${s.target}`,
     }));
 
