@@ -266,6 +266,9 @@ async function main() {
     run(getBin('tsc'), ['--noEmit', '-p', 'packages/sendary/tsconfig.json'], {
       dryRun: options.dryRun,
     });
+    run(getBin('tsc'), ['--noEmit', '-p', 'packages/i18n/tsconfig.json'], {
+      dryRun: options.dryRun,
+    });
     run(getBin('tsc'), ['--noEmit', '-p', 'packages/docs/tsconfig.json'], {
       dryRun: options.dryRun,
     });

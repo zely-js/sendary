@@ -16,7 +16,12 @@ describe('sendary framework-mode enhancements', () => {
     process.chdir(originalCwd);
     while (tempDirs.length > 0) {
       const dir = tempDirs.pop()!;
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
     }
   });
 

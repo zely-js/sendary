@@ -35,10 +35,11 @@ jobs:
       - name: Typecheck
         run: |
           yarn tsc --noEmit -p packages/sendary/tsconfig.json
+          yarn tsc --noEmit -p packages/i18n/tsconfig.json
           yarn tsc --noEmit -p packages/docs/tsconfig.json
 
       - name: Lint
-        run: yarn eslint packages/sendary/src packages/create-sendary/src packages/docs/src
+        run: yarn eslint packages/sendary/src packages/i18n/src packages/create-sendary/src packages/docs/src
 
       - name: Run tests
         run: yarn test --run
