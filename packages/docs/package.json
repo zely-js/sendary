@@ -30,7 +30,7 @@
     "rehype-pretty-code": "^0.13.1",
     "remark-gfm": "^4.0.0",
     "remixicon": "^4.0.0",
-    "sendary": "^2.0.0-beta.7",
+    "sendary": "^2.0.0-beta.8",
     "shiki": "^1.2.2"
   },
   "peerDependencies": {
