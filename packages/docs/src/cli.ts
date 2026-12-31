@@ -2,13 +2,17 @@
 
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
+import animaux from 'animaux';
 import { build, createServer, mergeConfig, preview, type InlineConfig } from 'vite';
 
+import { version } from '../package.json';
 import { loadDocsConfig } from './config/loader';
 import { sendaryDocs } from './vite/plugin';
 
-interface CliOptions {
-  command: 'dev' | 'build' | 'preview';
+export type DocsCliCommand = 'dev' | 'build' | 'preview';
+
+export interface CliOptions {
+  command: DocsCliCommand;
   root: string;
   configFile?: string;
   port?: number;
@@ -16,77 +20,61 @@ interface CliOptions {
   open?: boolean;
   outDir?: string;
   base?: string;
-  help?: boolean;
-  version?: boolean;
 }
 
-function parseArgs(argv: string[]): CliOptions {
-  const options: CliOptions = {
-    command: 'dev',
-    root: process.cwd(),
-  };
+interface RawAnimauxOptions {
+  __?: string[];
+  config?: string | boolean;
+  port?: number | string | boolean;
+  host?: string | boolean;
+  open?: string | boolean;
+  outDir?: string | boolean;
+  base?: string | boolean;
+}
 
-  let positionalIndex = 0;
+export function normalizeCliOptions(
+  command: DocsCliCommand,
+  rootArg: string | undefined,
+  raw: RawAnimauxOptions,
+): CliOptions {
+  let rootInput = rootArg?.trim() || undefined;
+  let open = raw.open === true;
 
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-
-    if (arg === '-h' || arg === '--help') {
-      options.help = true;
-    } else if (arg === '-v' || arg === '--version') {
-      options.version = true;
-    } else if (arg === '--open') {
-      options.open = true;
-    } else if (arg === '--config' || arg === '-c') {
-      options.configFile = argv[++i];
-    } else if (arg === '--port' || arg === '-p') {
-      options.port = Number(argv[++i]);
-    } else if (arg === '--host') {
-      const next = argv[i + 1];
-      if (next && !next.startsWith('-')) {
-        options.host = next;
-        i += 1;
-      } else {
-        options.host = true;
-      }
-    } else if (arg === '--outDir') {
-      options.outDir = argv[++i];
-    } else if (arg === '--base') {
-      options.base = argv[++i];
-    } else if (!arg.startsWith('-')) {
-      if (
-        positionalIndex === 0 &&
-        (arg === 'dev' || arg === 'build' || arg === 'preview')
-      ) {
-        options.command = arg;
-      } else {
-        options.root = resolve(process.cwd(), arg);
-      }
-      positionalIndex += 1;
-    }
+  // `animaux` treats the token after a boolean flag like `--open` as its value.
+  if (typeof raw.open === 'string' && raw.open !== 'true' && raw.open !== 'false') {
+    rootInput ??= raw.open;
+    open = true;
   }
 
-  return options;
-}
+  let port: number | undefined;
+  if (typeof raw.port === 'number' && Number.isFinite(raw.port)) {
+    port = raw.port;
+  } else if (typeof raw.port === 'string' && raw.port.trim() !== '') {
+    const parsed = Number(raw.port);
+    if (Number.isFinite(parsed)) port = parsed;
+  }
 
-function printHelp(): void {
-  console.log(`Usage: sendary-docs [dev|build|preview] [root] [options]
+  const host =
+    raw.host === true
+      ? true
+      : typeof raw.host === 'string' && raw.host.trim() !== ''
+        ? raw.host === 'true'
+          ? true
+          : raw.host === 'false'
+            ? false
+            : raw.host
+        : undefined;
 
-Commands:
-  dev       Start the documentation dev server (default)
-  build     Build the static documentation site
-  preview   Preview the built documentation site
-
-Options:
-  -c, --config <path>   Path to config file (default: docs.config.ts)
-  -p, --port <port>     Server port
-      --host [host]     Specify hostname or expose on network
-      --open            Open browser on startup
-      --outDir <dir>    Output directory for build
-      --base <path>     Public base path
-  -h, --help            Show help
-  -v, --version         Show version
-`);
+  return {
+    command,
+    root: resolve(process.cwd(), rootInput || '.'),
+    configFile: typeof raw.config === 'string' ? raw.config : undefined,
+    port,
+    host,
+    open: open ? true : undefined,
+    outDir: typeof raw.outDir === 'string' ? raw.outDir : undefined,
+    base: typeof raw.base === 'string' ? raw.base : undefined,
+  };
 }
 
 async function createBaseViteConfig(
@@ -122,19 +110,7 @@ async function createBaseViteConfig(
   return loaded.config.vite ? mergeConfig(loaded.config.vite, baseConfig) : baseConfig;
 }
 
-async function main(): Promise<void> {
-  const options = parseArgs(process.argv.slice(2));
-
-  if (options.help) {
-    printHelp();
-    return;
-  }
-
-  if (options.version) {
-    console.log('0.1.0');
-    return;
-  }
-
+export async function executeCli(options: CliOptions): Promise<void> {
   const originalCwd = process.cwd();
   if (options.root !== originalCwd) {
     process.chdir(options.root);
@@ -159,7 +135,77 @@ async function main(): Promise<void> {
   server.printUrls();
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+export type CliExecutor = (options: CliOptions) => void | Promise<void>;
+
+export function runCLI(
+  argv = process.argv.slice(2),
+  executor: CliExecutor = executeCli,
+): void {
+  // The CJS build exposes the CLI factory as a nested `default` export.
+  const createProgram =
+    typeof animaux === 'function'
+      ? animaux
+      : (animaux as unknown as { default: typeof animaux }).default;
+
+  const invoke = (
+    command: DocsCliCommand,
+    rootArg: string | undefined,
+    rawOptions: RawAnimauxOptions,
+  ) => {
+    const options = normalizeCliOptions(command, rootArg, rawOptions);
+    Promise.resolve(executor(options)).catch((err) => {
+      console.error(err);
+      process.exitCode = 1;
+    });
+  };
+
+  const app = createProgram({ name: 'sendary-docs' })
+    .version(version)
+    .option('--config, -c', 'Path to config file (default: docs.config.ts)')
+    .option('--port, -p', 'Server port')
+    .option('--host', 'Specify hostname or expose on network')
+    .option('--open', 'Open browser on startup')
+    .option('--outDir', 'Output directory for build')
+    .option('--base', 'Public base path');
+
+  app.action(({ options }) => {
+    const raw = options as RawAnimauxOptions;
+    invoke('dev', raw.__?.[0], raw);
+  });
+
+  app
+    .command('dev [root]')
+    .describe('Start the documentation dev server')
+    .action(({ args, options }) => {
+      invoke('dev', (args as { root?: string }).root, options as RawAnimauxOptions);
+    });
+
+  app
+    .command('build [root]')
+    .describe('Build the static documentation site')
+    .action(({ args, options }) => {
+      invoke('build', (args as { root?: string }).root, options as RawAnimauxOptions);
+    });
+
+  app
+    .command('preview [root]')
+    .describe('Preview the built documentation site')
+    .action(({ args, options }) => {
+      invoke('preview', (args as { root?: string }).root, options as RawAnimauxOptions);
+    });
+
+  // Preserve consecutive boolean flags (e.g. `--host --open`) because `animaux`
+  // only commits the previous flag when a non-flag token or EOF follows.
+  const normalizedArgv = argv.map((arg, index) => {
+    if ((arg === '--host' || arg === '--open') && argv[index + 1]?.startsWith('-')) {
+      return `${arg}=true`;
+    }
+    return arg;
+  });
+
+  app.parse(normalizedArgv);
+}
+
+if (!process.env.VITEST) {
+  runCLI();
+}

@@ -22,6 +22,7 @@
   "dependencies": {
     "@mdx-js/mdx": "^3.0.0",
     "@vitejs/plugin-react": "^4.7.0",
+    "animaux": "^0.1.0",
     "rehype-pretty-code": "^0.13.1",
     "remark-gfm": "^4.0.0",
     "remixicon": "^4.0.0",
