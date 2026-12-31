@@ -149,6 +149,13 @@ export async function sendaryDocs(
 
     config(viteConfig) {
       viteConfig.optimizeDeps ??= {};
+      const includeSet = new Set<string>(viteConfig.optimizeDeps.include ?? []);
+      includeSet.add('react');
+      includeSet.add('react-dom');
+      includeSet.add('react-dom/client');
+      includeSet.add('react/jsx-runtime');
+      includeSet.add('react/jsx-dev-runtime');
+      viteConfig.optimizeDeps.include = Array.from(includeSet);
       viteConfig.optimizeDeps.exclude = [
         ...(viteConfig.optimizeDeps.exclude ?? []),
         '@sendary/docs',
