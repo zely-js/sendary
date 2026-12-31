@@ -43,6 +43,10 @@ export function sideEffectPlugin(options?: CompileOptions): Plugin {
         if (
           BUILTIN_MODULES.includes(args.path) ||
           args.path === 'sendary' ||
+          args.path.startsWith('sendary/') ||
+          args.path === '@sendary/i18n' ||
+          args.path.startsWith('@sendary/i18n/') ||
+          args.path === '$sendary-i18n-config' ||
           (options?.ignoreSideEffects &&
             !isRelativeOrAbsolute &&
             !preserved.includes(args.path))

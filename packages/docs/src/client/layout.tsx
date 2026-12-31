@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { usePathname } from '$sendary-router';
 import { Link } from 'sendary/Link';
 import config from '$sendary-docs-config';
 import { LayoutSlot } from '$sendary-docs-theme';
@@ -13,14 +12,22 @@ import { Header } from './components/header';
 import { TopProgressBar } from './components/progress';
 import { prefetchSearchIndex } from './lib/docs-search';
 import { dispatchSendaryEvent, SENDARY_EVENTS } from './lib/events';
+import { useDocsLocale } from './lib/i18n';
 import { applyTheme, readStoredTheme } from './lib/theme';
 import { useBodyScrollLock } from './lib/use-body-scroll-lock';
 
 export function DocsLayout({ children }: { children: ReactNode }) {
-  const fullPathname = usePathname();
-  const path = fullPathname.split('/')[1] ?? '';
+  const {
+    locale,
+    defaultLocale,
+    barePathname,
+    config: localizedConfig,
+    ui,
+    localizePath,
+  } = useDocsLocale();
+  const path = barePathname.split('/')[1] ?? '';
 
-  const target = findSectionByPath(config.sections, path);
+  const target = findSectionByPath(localizedConfig.sections, path);
   const isDocs = Boolean(target);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -32,7 +39,7 @@ export function DocsLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setMobileSidebarOpen(false);
-  }, [fullPathname]);
+  }, [barePathname]);
 
   useEffect(() => {
     const closeSidebar = () => setMobileSidebarOpen(false);
@@ -46,7 +53,10 @@ export function DocsLayout({ children }: { children: ReactNode }) {
     }
   };
 
-  const switcherSections = config.sections.filter((section) => section.showInSwitcher);
+  const switcherSections = localizedConfig.sections.filter(
+    (section) => section.showInSwitcher,
+  );
+  const handlePrefetchSearch = () => prefetchSearchIndex(locale, defaultLocale);
 
   return (
     <>
@@ -61,31 +71,33 @@ export function DocsLayout({ children }: { children: ReactNode }) {
             <button
               className="mobile-docs-bar-btn"
               onClick={() => setMobileSidebarOpen(true)}
-              aria-label="Open documentation navigation"
+              aria-label={ui.navigation}
             >
               <i className="ri-menu-2-line"></i>
-              <span>Menu</span>
+              <span>{ui.menu}</span>
               <span className="mobile-docs-bar-badge">{target?.label ?? path}</span>
             </button>
 
             <button
               className="mobile-docs-bar-btn"
               onClick={openToc}
-              aria-label="Open table of contents"
+              aria-label={ui.onThisPage}
             >
               <i className="ri-list-check-2"></i>
-              <span>On this page</span>
+              <span>{ui.onThisPage}</span>
             </button>
           </div>
 
           <div className="documentation">
             <aside className={`menu ${mobileSidebarOpen ? 'menu-open' : ''}`}>
               <div className="menu-header-mobile">
-                <h3>{target?.label ?? path} Navigation</h3>
+                <h3>
+                  {target?.label ?? path} {ui.navigation}
+                </h3>
                 <button
                   className="no-btn close-sidebar-btn"
                   onClick={() => setMobileSidebarOpen(false)}
-                  aria-label="Close menu"
+                  aria-label={ui.closeMenu}
                 >
                   <i className="ri-close-line"></i>
                 </button>
@@ -95,12 +107,12 @@ export function DocsLayout({ children }: { children: ReactNode }) {
                 <button
                   className="docs-sidebar-search"
                   onClick={() => dispatchSendaryEvent(SENDARY_EVENTS.openSearch)}
-                  onMouseEnter={prefetchSearchIndex}
-                  onFocus={prefetchSearchIndex}
-                  aria-label="Search documentation"
+                  onMouseEnter={handlePrefetchSearch}
+                  onFocus={handlePrefetchSearch}
+                  aria-label={ui.searchLabel}
                 >
                   <i className="ri-search-line"></i>
-                  <span>Search docs</span>
+                  <span>{ui.searchDocs}</span>
                   <kbd>Ctrl K</kbd>
                 </button>
               )}
@@ -118,7 +130,11 @@ export function DocsLayout({ children }: { children: ReactNode }) {
                         }`}
                         onClick={() => setMobileSidebarOpen(false)}
                       >
-                        <Link href={`/${section.title.toLowerCase()}/${section.target}`}>
+                        <Link
+                          href={localizePath(
+                            `/${section.title.toLowerCase()}/${section.target}`,
+                          )}
+                        >
                           <div className="category-button-icon">
                             <i className={`ri-${section.icon || 'book-open-line'}`}></i>
                           </div>
@@ -151,7 +167,7 @@ export function DocsLayout({ children }: { children: ReactNode }) {
               <div
                 className="menu-backdrop"
                 onClick={() => setMobileSidebarOpen(false)}
-                aria-label="Close sidebar backdrop"
+                aria-label={ui.closeMenu}
               />
             )}
 

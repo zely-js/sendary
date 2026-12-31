@@ -1,0 +1,54 @@
+{
+  "name": "@sendary/i18n",
+  "version": "0.1.0",
+  "description": "Internationalization (i18n) plugin and React utilities for Sendary",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zely-js/sendary.git"
+  },
+  "homepage": "https://sendary.vercel.app",
+  "files": [
+    "dist",
+    "env.d.ts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0",
+    "sendary": ">=2.0.0-beta.1",
+    "vite": "^6.0.0 || ^7.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.9",
+    "@types/react-dom": "^19.1.7",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "sendary": "^2.0.0-beta.7",
+    "vite": "^7.3.7"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "require": "./dist/client.js",
+      "import": "./dist/client.mjs"
+    },
+    "./shared": {
+      "types": "./dist/shared.d.ts",
+      "require": "./dist/shared.js",
+      "import": "./dist/shared.mjs"
+    },
+    "./package.json": "./package.json",
+    "./env.d.ts": "./env.d.ts"
+  }
+}

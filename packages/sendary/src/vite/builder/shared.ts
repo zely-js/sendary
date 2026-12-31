@@ -71,12 +71,13 @@ export async function getStaticParams(
   pageName: string,
   module: Record<string, any>,
   message: string,
+  ctx?: { locale?: string; defaultLocale?: string; locales?: string[] },
 ): Promise<Record<string, string>[] | null> {
   if (!module[PAGE_STATIC_PARAMS_FUNCTION]) {
     return null;
   }
 
-  const params = await module[PAGE_STATIC_PARAMS_FUNCTION]();
+  const params = await module[PAGE_STATIC_PARAMS_FUNCTION](ctx);
 
   if (!Array.isArray(params)) {
     throw new Error(`${message} (in ${pageName})`);

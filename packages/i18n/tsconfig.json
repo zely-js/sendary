@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig/tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "rootDir": "./src",
+    "outDir": "./types/",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "paths": {
+      "~/*": ["../sendary/src/*"]
+    },
+    "types": ["@types/node", "./env.d.ts", "../sendary/env.d.ts"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

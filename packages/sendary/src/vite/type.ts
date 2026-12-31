@@ -12,6 +12,15 @@ export interface StaticPropsContext<ParamsType = Record<string, any>> {
   params: ParamsType;
   pathname: string;
   mode: 'development' | 'production';
+  locale?: string;
+  defaultLocale?: string;
+  locales?: string[];
+}
+
+export interface StaticParamsContext {
+  locale?: string;
+  defaultLocale?: string;
+  locales?: string[];
 }
 
 export interface NotFoundResult {
@@ -57,9 +66,9 @@ export type StaticPropsFC<T = any, ParamsType = Record<string, any>> = (
   ctx: StaticPropsContext<ParamsType>,
 ) => Promise<T | NotFoundResult | RedirectResult> | T | NotFoundResult | RedirectResult;
 
-export type StaticParamsFC<T = Record<string, any>> = () =>
-  | Promise<StaticParamsOutput<T>>
-  | StaticParamsOutput<T>;
+export type StaticParamsFC<T = Record<string, any>> = (
+  ctx?: StaticParamsContext,
+) => Promise<StaticParamsOutput<T>> | StaticParamsOutput<T>;
 
 export function defineStaticProps<T, ParamsType = Record<string, any>>(
   fn: StaticPropsFC<T, ParamsType>,
@@ -87,6 +96,9 @@ export interface ServerSidePropsContext<ParamsType = Record<string, any>> {
    * Mutable response headers merged into the SSR HTTP response.
    */
   responseHeaders: Headers;
+  locale?: string;
+  defaultLocale?: string;
+  locales?: string[];
 }
 
 export type ServerSidePropsFC<T = any, ParamsType = Record<string, any>> = (

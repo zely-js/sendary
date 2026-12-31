@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { usePathname, useRouter } from '$sendary-router';
+import { useRouter } from '$sendary-router';
 import { Link } from 'sendary/Link';
-import config from '$sendary-docs-config';
 
 import { findSectionByPath } from '../../config/docs-helpers';
 import {
@@ -15,6 +14,7 @@ import {
   type LoadedSearchIndex,
 } from '../lib/docs-search';
 import { dispatchSendaryEvent, SENDARY_EVENTS } from '../lib/events';
+import { useDocsLocale } from '../lib/i18n';
 import { useBodyScrollLock } from '../lib/use-body-scroll-lock';
 
 function escapeRegExp(value: string): string {
@@ -43,14 +43,20 @@ function Highlighted({ text, terms }: { text: string; terms: string[] }) {
 }
 
 export function DocsSearch() {
-  const pathname = usePathname();
+  const {
+    locale,
+    defaultLocale,
+    pathname,
+    config: localizedConfig,
+    ui,
+  } = useDocsLocale();
   const locationRouter = useRouter();
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [searchIndex, setSearchIndex] = useState<LoadedSearchIndex | null>(() =>
-    getCachedSearchIndex(),
+    getCachedSearchIndex(locale, defaultLocale),
   );
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -59,8 +65,12 @@ export function DocsSearch() {
   const resultsRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 
+  useEffect(() => {
+    setSearchIndex(getCachedSearchIndex(locale, defaultLocale));
+  }, [locale, defaultLocale]);
+
   const fetchIndex = useCallback(() => {
-    const cached = getCachedSearchIndex();
+    const cached = getCachedSearchIndex(locale, defaultLocale);
     if (cached) {
       setSearchIndex(cached);
       setLoadError(null);
@@ -70,17 +80,17 @@ export function DocsSearch() {
     setLoading(true);
     setLoadError(null);
 
-    loadSearchIndex()
+    loadSearchIndex(locale, defaultLocale)
       .then((loaded) => {
         setSearchIndex(loaded);
       })
       .catch(() => {
-        setLoadError('Unable to load the search index.');
+        setLoadError(ui.searchError);
       })
       .finally(() => {
         setLoading(false);
       });
-  }, []);
+  }, [locale, defaultLocale, ui.searchError]);
 
   const results = useMemo(() => searchDocs(query, searchIndex), [query, searchIndex]);
   const terms = useMemo(() => getSearchTerms(query), [query]);
@@ -191,7 +201,7 @@ export function DocsSearch() {
         className="docs-search-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Search documentation"
+        aria-label={ui.searchLabel}
       >
         <div className="docs-search-input-row">
           <i className="ri-search-line" aria-hidden="true"></i>
@@ -201,8 +211,8 @@ export function DocsSearch() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
-            placeholder="Search documentation..."
-            aria-label="Search documentation"
+            placeholder={ui.searchPlaceholder}
+            aria-label={ui.searchLabel}
             role="combobox"
             aria-expanded="true"
             aria-controls={listId}
@@ -217,7 +227,7 @@ export function DocsSearch() {
             type="button"
             className="docs-search-close no-btn"
             onClick={closeSearch}
-            aria-label="Close search"
+            aria-label={ui.searchClose}
           >
             <i className="ri-close-line" aria-hidden="true"></i>
           </button>
@@ -227,20 +237,20 @@ export function DocsSearch() {
           className="docs-search-results"
           id={listId}
           role="listbox"
-          aria-label="Documentation results"
+          aria-label={ui.searchLabel}
           ref={resultsRef}
         >
           {loading && !searchIndex ? (
             <div className="docs-search-empty" role="status">
               <i className="ri-loader-4-line docs-search-spinner" aria-hidden="true"></i>
-              <p>Loading search index…</p>
+              <p>{ui.searchLoading}</p>
             </div>
           ) : loadError && !searchIndex ? (
             <div className="docs-search-empty" role="alert">
               <i className="ri-error-warning-line" aria-hidden="true"></i>
               <p>{loadError}</p>
               <button type="button" className="docs-search-retry" onClick={fetchIndex}>
-                Try again
+                {ui.searchRetry}
               </button>
             </div>
           ) : results.length > 0 ? (
@@ -263,7 +273,7 @@ export function DocsSearch() {
                         ? 'ri-hashtag'
                         : (() => {
                             const sectionIcon = findSectionByPath(
-                              config.sections,
+                              localizedConfig.sections,
                               entry.section,
                             )?.icon;
                             if (sectionIcon) return `ri-${sectionIcon}`;
@@ -309,10 +319,10 @@ export function DocsSearch() {
             <div className="docs-search-empty">
               <i className="ri-file-search-line" aria-hidden="true"></i>
               <p>
-                No documentation found for
-                {query.trim() ? ` “${query.trim()}”` : ' that search'}.
+                {ui.searchEmpty}
+                {query.trim() ? ` “${query.trim()}”` : ''}.
               </p>
-              <span>Try a different keyword.</span>
+              <span>{ui.searchEmptyHint}</span>
             </div>
           )}
         </div>
@@ -320,13 +330,13 @@ export function DocsSearch() {
         <div className="docs-search-footer">
           <span>
             <kbd>↑</kbd>
-            <kbd>↓</kbd> Navigate
+            <kbd>↓</kbd> {ui.searchNavigate}
           </span>
           <span>
-            <kbd>↵</kbd> Open
+            <kbd>↵</kbd> {ui.searchOpen}
           </span>
           <span>
-            <kbd>Esc</kbd> Close
+            <kbd>Esc</kbd> {ui.searchClose}
           </span>
         </div>
       </div>

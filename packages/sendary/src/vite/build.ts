@@ -5,7 +5,7 @@ import { createServer, Manifest, Plugin, ResolvedConfig, ViteDevServer } from 'v
 
 import { initialize } from '~/core';
 import { compileApiRoutes, compilePages } from '~/core/routing';
-import { BaseConfig, CompileOptions } from '~/config/types';
+import { BaseConfig, CompileOptions, SendaryI18nConfig } from '~/config/types';
 import { scanDirectory } from '~/utils/fs';
 import { normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
@@ -133,6 +133,7 @@ export function createBuildSummary(
 export interface SharedBuildState {
   pages?: Awaited<ReturnType<typeof compilePages>>;
   isBuildInternalServer?: boolean;
+  i18n?: SendaryI18nConfig;
 }
 
 export function sendaryBuild(
@@ -157,10 +158,16 @@ export function sendaryBuild(
   function generatePageMap(
     bundle: import('rollup').OutputBundle,
   ): Record<string, string> {
-    const clientFileToRoute = new Map<string, string>();
+    const clientFileToRoutes = new Map<string, string[]>();
     for (const [routeKey, page] of Object.entries(pages || {})) {
       if (page?.client) {
-        clientFileToRoute.set(normalizePath(resolve(page.client)), routeKey);
+        const normalizedClient = normalizePath(resolve(page.client));
+        const list = clientFileToRoutes.get(normalizedClient);
+        if (list) {
+          list.push(routeKey);
+        } else {
+          clientFileToRoutes.set(normalizedClient, [routeKey]);
+        }
       }
     }
 
@@ -171,9 +178,11 @@ export function sendaryBuild(
       if (!item.exports.includes('__sendary_page')) continue;
 
       const normalizedFacade = normalizePath(resolve(item.facadeModuleId));
-      const matchedRoute = clientFileToRoute.get(normalizedFacade);
-      if (matchedRoute) {
-        pageMap[matchedRoute] = key;
+      const matchedRoutes = clientFileToRoutes.get(normalizedFacade);
+      if (matchedRoutes) {
+        for (const matchedRoute of matchedRoutes) {
+          pageMap[matchedRoute] = key;
+        }
       }
     }
 
@@ -202,7 +211,16 @@ export function sendaryBuild(
         ...(compilerOptions.aliases ?? []),
         ...normalizeViteAliases(config.resolve?.alias),
       ];
-      compilerOptions = { ...compilerOptions, aliases };
+      const resolvedI18n =
+        baseConfig.i18n ??
+        sharedState.i18n ??
+        (config as { __sendaryI18n?: SendaryI18nConfig }).__sendaryI18n;
+      sharedState.i18n = resolvedI18n;
+      compilerOptions = {
+        ...compilerOptions,
+        aliases,
+        i18n: resolvedI18n ?? compilerOptions.i18n,
+      };
 
       pages = await compilePages({
         ...compilerOptions,
@@ -257,6 +275,7 @@ export function sendaryBuild(
         concurrency: compilerOptions.buildConcurrency,
         notFoundRoutes,
         redirects,
+        i18n: sharedState.i18n ?? compilerOptions.i18n,
       });
       generatePageMap(bundle);
     },
@@ -307,6 +326,8 @@ export function sendaryBuild(
             paramsCache,
             concurrency: compilerOptions.buildConcurrency,
             base: viteConfig.base,
+            site: baseConfig.site ?? sharedState.i18n?.site,
+            i18n: sharedState.i18n ?? compilerOptions.i18n,
             trailingSlash: baseConfig.trailingSlash,
             notFoundRoutes,
             redirects,
@@ -402,11 +423,12 @@ export function sendaryBuild(
         }
 
         await writeSeoFiles(outDir, renderedRoutes, {
-          site: baseConfig.site,
+          site: baseConfig.site ?? sharedState.i18n?.site,
           base: viteConfig.base,
           trailingSlash: baseConfig.trailingSlash,
           sitemap: baseConfig.sitemap,
           robots: baseConfig.robots,
+          i18n: sharedState.i18n ?? compilerOptions.i18n,
         });
 
         if (baseConfig.onBuildEnd) {

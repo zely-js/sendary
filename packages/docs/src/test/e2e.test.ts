@@ -173,4 +173,130 @@ Welcome to our blog!
     expect(existsSync(join(outDir, 'sitemap.xml'))).toBe(false);
     expect(existsSync(join(outDir, 'llms.txt'))).toBe(true);
   });
+
+  it('builds localized docs, fallback pages, per-locale search indexes, and hreflang sitemap with i18n', async () => {
+    const siteDir = await makeTempDir('.docs-e2e-i18n-');
+    await mkdir(join(siteDir, 'docs', 'overview'), { recursive: true });
+    await mkdir(join(siteDir, 'locales', 'ko', 'docs', 'overview'), { recursive: true });
+
+    await writeFile(
+      join(siteDir, 'package.json'),
+      JSON.stringify({ name: 'docs-e2e-i18n', private: true, type: 'module' }),
+    );
+    await writeFile(
+      join(siteDir, 'docs', 'overview', 'intro.mdx'),
+      'Welcome to the English docs.\n\n## Setup\n\nInstall the package.',
+    );
+    await writeFile(
+      join(siteDir, 'docs', 'overview', 'guide.mdx'),
+      'English fallback guide content.',
+    );
+    await writeFile(
+      join(siteDir, 'locales', 'ko', 'docs', 'overview', 'intro.mdx'),
+      '한국어 문서에 오신 것을 환영합니다.\n\n## 설치\n\n패키지를 설치하세요.',
+    );
+
+    process.chdir(siteDir);
+
+    const plugins = await sendaryDocs({
+      root: siteDir,
+      config: {
+        name: 'Acme Docs',
+        url: 'https://acme.example.com',
+        home: {
+          heading: 'Acme Docs',
+          description: 'English description',
+          actions: [{ label: 'Start', href: '/docs/intro' }],
+        },
+        sections: [
+          {
+            title: 'docs',
+            label: 'Docs',
+            target: 'intro',
+            categories: [
+              {
+                name: 'Overview',
+                posts: [{ intro: 'Introduction' }, { guide: 'Guide' }],
+              },
+            ],
+          },
+        ],
+        i18n: {
+          defaultLocale: 'en',
+          prefixDefaultLocale: false,
+          fallbackToDefault: true,
+          locales: {
+            en: { label: 'English', lang: 'en' },
+            ko: {
+              label: '한국어',
+              lang: 'ko',
+              home: {
+                heading: 'Acme 문서',
+                description: '한국어 설명',
+                actions: [{ label: '시작하기', href: '/docs/intro' }],
+              },
+              sections: [
+                {
+                  title: 'docs',
+                  label: '문서',
+                  target: 'intro',
+                  categories: [
+                    {
+                      name: '개요',
+                      dir: 'overview',
+                      posts: [{ intro: '소개' }, { guide: '가이드' }],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+
+    await build({
+      root: siteDir,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [react(), ...plugins],
+    });
+
+    const outDir = join(siteDir, 'dist');
+    expect(existsSync(join(outDir, 'index.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'ko', 'index.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'docs', 'intro.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'ko', 'docs', 'intro.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'ko', 'docs', 'guide.html'))).toBe(true);
+    expect(existsSync(join(outDir, 'search-index.json'))).toBe(true);
+    expect(existsSync(join(outDir, 'search-index.ko.json'))).toBe(true);
+
+    const koHome = readFileSync(join(outDir, 'ko', 'index.html'), 'utf-8');
+    expect(koHome).toContain('<html lang="ko"');
+    expect(koHome).toContain('Acme 문서');
+    expect(koHome).toContain('href="/ko/docs/intro"');
+
+    const koIntro = readFileSync(join(outDir, 'ko', 'docs', 'intro.html'), 'utf-8');
+    expect(koIntro).toContain('한국어 문서에 오신 것을 환영합니다.');
+    expect(koIntro).toContain('소개');
+
+    const koGuide = readFileSync(join(outDir, 'ko', 'docs', 'guide.html'), 'utf-8');
+    expect(koGuide).toContain('English fallback guide content.');
+
+    const koSearch = JSON.parse(
+      readFileSync(join(outDir, 'search-index.ko.json'), 'utf-8'),
+    );
+    expect(koSearch.documents.map((d: any) => d.href)).toEqual([
+      '/ko/docs/intro',
+      '/ko/docs/guide',
+    ]);
+    expect(koSearch.documents[0].title).toBe('소개');
+    expect(Object.keys(koSearch.index)).toContain('설치');
+
+    const sitemap = readFileSync(join(outDir, 'sitemap.xml'), 'utf-8');
+    expect(sitemap).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+    expect(sitemap).toContain(
+      '<xhtml:link rel="alternate" hreflang="ko" href="https://acme.example.com/ko/docs/intro" />',
+    );
+  });
 });

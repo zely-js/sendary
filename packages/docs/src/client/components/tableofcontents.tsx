@@ -12,6 +12,7 @@ import { usePathname } from '$sendary-router';
 import config from '$sendary-docs-config';
 
 import { SENDARY_EVENTS } from '../lib/events';
+import { useDocsLocale } from '../lib/i18n';
 
 interface HeadingItem {
   id: string;
@@ -209,6 +210,7 @@ function useActiveHeading(
 
 export function TableOfContents() {
   const pathname = usePathname();
+  const { ui } = useDocsLocale();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -242,14 +244,14 @@ export function TableOfContents() {
 
   return (
     <>
-      <nav aria-label="Table of contents" className="fade-in-left toc-desktop">
+      <nav aria-label={ui.onThisPage} className="fade-in-left toc-desktop">
         <a className="no-a toc-header-title" href="#">
-          On this page
+          {ui.onThisPage}
         </a>
         {nestedHeadings.length > 0 ? (
           <Headings headings={nestedHeadings} activeId={currentActiveId} />
         ) : (
-          <div className="toc-empty">No headings</div>
+          <div className="toc-empty">{ui.noHeadings}</div>
         )}
         {config.github && (
           <div className="table-actions">
@@ -264,7 +266,7 @@ export function TableOfContents() {
                 rel="noopener noreferrer"
                 aria-label="GitHub"
               >
-                Feedback on GitHub
+                {ui.feedbackOnGithub}
               </a>
             </div>
           </div>
@@ -275,11 +277,11 @@ export function TableOfContents() {
         <div className="mobile-toc-overlay" onClick={() => setMobileOpen(false)}>
           <div className="mobile-toc-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-toc-header">
-              <h3>On this page</h3>
+              <h3>{ui.onThisPage}</h3>
               <button
                 className="no-btn close-toc-btn"
                 onClick={() => setMobileOpen(false)}
-                aria-label="Close table of contents"
+                aria-label={ui.closeMenu}
               >
                 <i className="ri-close-line"></i>
               </button>
@@ -292,7 +294,7 @@ export function TableOfContents() {
                   onItemClick={() => setMobileOpen(false)}
                 />
               ) : (
-                <p className="mobile-toc-empty">No headings on this page</p>
+                <p className="mobile-toc-empty">{ui.noHeadingsMobile}</p>
               )}
             </div>
           </div>

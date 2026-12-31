@@ -1,5 +1,6 @@
 'use client';
 
+import { useDocsLocale } from '../lib/i18n';
 import type { Theme } from '../lib/theme';
 import { TextLabel } from './label';
 
@@ -10,13 +11,14 @@ export function ThemeSelector({
   theme: Theme;
   onToggle: () => void;
 }) {
+  const { ui } = useDocsLocale();
   const isDark = theme === 'dark';
 
   return (
-    <TextLabel text="Toggle Theme">
+    <TextLabel text={ui.toggleTheme}>
       <button
         className="theme-toggle-btn"
-        aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+        aria-label={isDark ? ui.switchToLight : ui.switchToDark}
         onClick={onToggle}
       >
         <i className={isDark ? 'ri-moon-line' : 'ri-sun-line'}></i>

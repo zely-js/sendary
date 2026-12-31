@@ -15,12 +15,14 @@ export { Header } from './client/components/header';
 export { DocsSearch } from './client/components/docs-search';
 export { TableOfContents } from './client/components/tableofcontents';
 export { ThemeSelector } from './client/components/theme-selector';
+export { LocaleSelector } from './client/components/locale-selector';
 export { TopProgressBar } from './client/components/progress';
 export { BlogList } from './client/components/blog-list';
 export { CategoryMenu } from './client/components/category';
 export { Popover } from './client/components/popper';
 export { TextLabel } from './client/components/label';
 export { useTheme } from './client/lib/use-theme';
+export { useDocsLocale } from './client/lib/i18n';
 export {
   applyTheme,
   readStoredTheme,

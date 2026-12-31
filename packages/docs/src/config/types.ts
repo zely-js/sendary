@@ -5,6 +5,8 @@ export type DocsPostEntry = Record<string, string> | { slug: string; title: stri
 
 export interface DocsCategoryConfig {
   name: string;
+  /** Optional directory name override on disk (useful when `name` is translated). */
+  dir?: string;
   posts: DocsPostEntry[];
   hidden?: boolean;
 }
@@ -35,6 +37,7 @@ export interface NormalizedDocsPost {
 
 export interface NormalizedDocsCategory {
   name: string;
+  dir?: string;
   posts: NormalizedDocsPost[];
   hidden?: boolean;
 }
@@ -152,6 +155,133 @@ export interface DocsThemeConfig {
   layoutSlot?: string;
 }
 
+export interface DocsUiMessages {
+  searchDocs: string;
+  searchPlaceholder: string;
+  searchEmpty: string;
+  searchEmptyHint: string;
+  searchLoading: string;
+  searchError: string;
+  searchRetry: string;
+  searchNavigate: string;
+  searchOpen: string;
+  searchClose: string;
+  searchLabel: string;
+  clearSearch: string;
+  menu: string;
+  onThisPage: string;
+  navigation: string;
+  closeMenu: string;
+  noHeadings: string;
+  noHeadingsMobile: string;
+  feedbackOnGithub: string;
+  appearance: string;
+  toggleTheme: string;
+  switchToLight: string;
+  switchToDark: string;
+  githubRepo: string;
+  language: string;
+  previous: string;
+  next: string;
+  blogAll: string;
+  blogNotFound: string;
+  blogNoPosts: string;
+  blogResetFilters: string;
+  blogShowing: string;
+  blogIn: string;
+  blogMatching: string;
+  blogPinned: string;
+  blogFilterPlaceholder: string;
+}
+
+export interface DocsLocaleConfig {
+  /** Display label shown in the language switcher (e.g. `'English'`, `'한국어'`). */
+  label: string;
+  /** HTML `lang` attribute (defaults to locale key). */
+  lang?: string;
+  /** Text direction (`'ltr'` or `'rtl'`). */
+  dir?: 'ltr' | 'rtl';
+  description?: string;
+  title?: {
+    default?: string;
+    template?: string;
+  };
+  changelog?: DocsLink;
+  home?: Partial<DocsHomeConfig>;
+  nav?: DocsNavItem[];
+  sections?: DocsSectionConfig[];
+  blog?: Partial<Omit<DocsBlogConfig, 'enabled' | 'provider'>>;
+  ui?: Partial<DocsUiMessages>;
+}
+
+export interface DocsI18nConfig {
+  /** Default locale key (e.g. `'en'`). */
+  defaultLocale: string;
+  /** Prefix default locale routes with `/<defaultLocale>`. @default false */
+  prefixDefaultLocale?: boolean;
+  /** Fall back to default locale markdown when a localized file is missing. @default true */
+  fallbackToDefault?: boolean;
+  /** Per-locale metadata, navigation, sections, home, blog, and UI string overrides. */
+  locales: Record<string, DocsLocaleConfig>;
+}
+
+export interface ResolvedDocsLocaleConfig {
+  locale: string;
+  label: string;
+  lang: string;
+  dir: 'ltr' | 'rtl';
+  description?: string;
+  title?: {
+    default?: string;
+    template?: string;
+  };
+  changelog?: DocsLink;
+  home?: Partial<DocsHomeConfig>;
+  nav?: DocsNavItem[];
+  sections?: NormalizedDocsSection[];
+  blog?: Partial<Omit<DocsBlogConfig, 'enabled' | 'provider'>>;
+  ui: DocsUiMessages;
+}
+
+export interface ResolvedDocsI18nConfig {
+  defaultLocale: string;
+  localeKeys: string[];
+  prefixDefaultLocale: boolean;
+  fallbackToDefault: boolean;
+  locales: Record<string, ResolvedDocsLocaleConfig>;
+}
+
+export interface ClientDocsLocaleConfig {
+  locale: string;
+  label: string;
+  lang: string;
+  dir: 'ltr' | 'rtl';
+  description?: string;
+  title?: {
+    default?: string;
+    template?: string;
+  };
+  changelog?: DocsLink;
+  home?: Omit<Partial<DocsHomeConfig>, 'readme'>;
+  nav?: DocsNavItem[];
+  sections?: NormalizedDocsSection[];
+  blog?: {
+    title?: string;
+    description?: string;
+    searchPlaceholder?: string;
+    defaultAuthor?: DocsAuthor;
+  };
+  ui: DocsUiMessages;
+}
+
+export interface ClientDocsI18nConfig {
+  defaultLocale: string;
+  localeKeys: string[];
+  prefixDefaultLocale: boolean;
+  fallbackToDefault: boolean;
+  locales: Record<string, ClientDocsLocaleConfig>;
+}
+
 export interface DocsConfig {
   /** Brand name shown in the header and browser title. */
   name: string;
@@ -194,6 +324,8 @@ export interface DocsConfig {
   mdx?: DocsMdxConfig;
   /** Theme defaults and user customization hooks. */
   theme?: DocsThemeConfig;
+  /** Optional internationalization configuration powered by `@sendary/i18n`. */
+  i18n?: DocsI18nConfig;
   /** Extra Sendary plugin options. */
   sendary?: Partial<Omit<SendaryConfig, 'pagesDir' | 'html'>>;
   /** Extra Vite configuration merged when running via CLI. */
@@ -246,6 +378,7 @@ export interface ResolvedDocsConfig {
     styles: string[];
     layoutSlot?: string;
   };
+  i18n?: ResolvedDocsI18nConfig;
   sendary?: Partial<Omit<SendaryConfig, 'pagesDir' | 'html'>>;
   vite?: ViteUserConfig;
 }
@@ -255,6 +388,7 @@ export interface ClientDocsConfig {
   badge?: string;
   description: string;
   url: string;
+  lang: string;
   github?: string;
   changelog?: DocsLink;
   title: {
@@ -275,4 +409,6 @@ export interface ClientDocsConfig {
   theme: {
     defaultMode: 'dark' | 'white';
   };
+  ui: DocsUiMessages;
+  i18n?: ClientDocsI18nConfig;
 }

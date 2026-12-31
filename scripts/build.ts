@@ -45,6 +45,7 @@ const run = async () => {
         '$sendary-pages',
         '$sendary-docs-config',
         '$sendary-docs-theme',
+        '$sendary-i18n-config',
       ],
 
       jsx: 'automatic',

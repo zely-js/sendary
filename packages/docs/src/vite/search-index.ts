@@ -1,16 +1,20 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { localizePath } from '@sendary/i18n/shared';
 import type { Plugin, ResolvedConfig } from 'vite';
 
 import { slugifyHeading } from '../config/docs-helpers';
+import { getLocalizedDocsConfig } from '../config/resolve';
 import type { ResolvedDocsConfig } from '../config/types';
+import { resolveDocMarkdownSource } from '../server/docs-data';
 import {
   FIELD_BODY,
   FIELD_HEADING,
   FIELD_META,
   FIELD_TITLE,
-  SEARCH_INDEX_PATH,
   SEARCH_INDEX_VERSION,
+  getSearchIndexFilename,
+  getSearchIndexPath,
   packPosting,
   tokenize,
   type SearchDocument,
@@ -209,29 +213,19 @@ function addTokensToSection(
   }
 }
 
-function readDocFile(
-  rootDir: string,
-  directory: string,
-  categoryDir: string,
-  slug: string,
-): string {
-  const candidates = [
-    path.resolve(rootDir, directory, categoryDir, `${slug}.mdx`),
-    path.resolve(rootDir, directory, categoryDir, `${slug}.md`),
-    path.resolve(rootDir, directory, `${slug}.mdx`),
-    path.resolve(rootDir, directory, `${slug}.md`),
-  ];
+export function buildSearchIndexPayload(
+  config: ResolvedDocsConfig,
+  locale?: string,
+): SearchIndexPayload {
+  const localized = getLocalizedDocsConfig(config, locale);
+  const routing = config.i18n
+    ? {
+        defaultLocale: config.i18n.defaultLocale,
+        locales: config.i18n.localeKeys,
+        prefixDefaultLocale: config.i18n.prefixDefaultLocale,
+      }
+    : null;
 
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return readFileSync(candidate, 'utf-8');
-    }
-  }
-
-  return '';
-}
-
-export function buildSearchIndexPayload(config: ResolvedDocsConfig): SearchIndexPayload {
   const documents: SearchDocument[] = [];
   const sections: SearchSection[] = [];
   const inverted = new Map<string, number[]>();
@@ -239,19 +233,22 @@ export function buildSearchIndexPayload(config: ResolvedDocsConfig): SearchIndex
   let docOrder = 0;
   let totalSectionLength = 0;
 
-  for (const sectionConfig of config.sections) {
-    const directory = sectionConfig.directory;
+  for (const sectionConfig of localized.sections) {
+    const routeSection = sectionConfig.title.toLowerCase();
     const sectionLabel = sectionConfig.label;
 
     for (const category of sectionConfig.category) {
-      const categoryDir = category.name.toLowerCase();
-
       for (const post of category.posts) {
         const docId = documents.length;
+        const baseHref = `/${routeSection}/${post.slug}`;
+        const href = routing
+          ? localizePath(baseHref, localized.locale, routing)
+          : baseHref;
+
         const doc: SearchDocument = {
           id: docId,
           title: post.title,
-          href: `/${directory}/${post.slug}`,
+          href,
           section: sectionConfig.title,
           sectionLabel,
           category: category.name,
@@ -259,7 +256,14 @@ export function buildSearchIndexPayload(config: ResolvedDocsConfig): SearchIndex
         };
         documents.push(doc);
 
-        const raw = readDocFile(config.rootDir, directory, categoryDir, post.slug);
+        const raw =
+          resolveDocMarkdownSource(
+            config,
+            sectionConfig,
+            category,
+            post.slug,
+            localized.locale,
+          ).raw ?? '';
         const rawSections = splitIntoSections(raw);
         const titleTokens = tokenize(post.title);
         const metaTokens = tokenize(`${sectionLabel} ${category.name}`);
@@ -345,13 +349,17 @@ export function createSearchIndexPlugin(
 ): Plugin {
   let rootDir = process.cwd();
   let outDir = 'dist';
-  let cachedJson: string | null = null;
+  const cachedByLocale = new Map<string, string>();
 
-  const getSerializedIndex = (): string => {
-    if (!cachedJson) {
-      cachedJson = JSON.stringify(buildSearchIndexPayload(getConfig()));
+  const getSerializedIndex = (locale?: string): string => {
+    const cfg = getConfig();
+    const key = locale ?? cfg.i18n?.defaultLocale ?? '__default__';
+    let cached = cachedByLocale.get(key);
+    if (!cached) {
+      cached = JSON.stringify(buildSearchIndexPayload(cfg, locale));
+      cachedByLocale.set(key, cached);
     }
-    return cachedJson;
+    return cached;
   };
 
   return {
@@ -373,7 +381,7 @@ export function createSearchIndexPlugin(
           normalized.endsWith('.mdx') ||
           deps.has(normalized)
         ) {
-          cachedJson = null;
+          cachedByLocale.clear();
         }
       };
 
@@ -389,12 +397,24 @@ export function createSearchIndexPlugin(
         }
 
         const urlPath = req.url?.split('?')[0];
-        if (urlPath !== SEARCH_INDEX_PATH) {
+        const locales = cfg.i18n?.localeKeys ?? [undefined];
+        let matchedLocale: string | undefined;
+        let isMatch = false;
+
+        for (const loc of locales) {
+          if (urlPath === getSearchIndexPath(loc, cfg.i18n?.defaultLocale)) {
+            matchedLocale = loc;
+            isMatch = true;
+            break;
+          }
+        }
+
+        if (!isMatch) {
           next();
           return;
         }
 
-        const body = getSerializedIndex();
+        const body = getSerializedIndex(matchedLocale);
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache');
@@ -408,6 +428,16 @@ export function createSearchIndexPlugin(
 
       const outputDir = path.resolve(rootDir, outDir);
       mkdirSync(outputDir, { recursive: true });
+
+      if (cfg.i18n) {
+        for (const locale of cfg.i18n.localeKeys) {
+          const filename = getSearchIndexFilename(locale, cfg.i18n.defaultLocale);
+          const payload = buildSearchIndexPayload(cfg, locale);
+          writeFileSync(path.join(outputDir, filename), JSON.stringify(payload), 'utf-8');
+        }
+        return;
+      }
+
       const payload = buildSearchIndexPayload(cfg);
       writeFileSync(
         path.join(outputDir, 'search-index.json'),

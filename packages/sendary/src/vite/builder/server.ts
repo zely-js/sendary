@@ -223,7 +223,8 @@ export async function createServerBuild(
     layoutKeysSet.add('[layout]');
   }
   for (const pageName of ssrPageKeys) {
-    for (const layoutKey of resolveLayoutChain(pageName, allPageKeys)) {
+    const layoutSourceKey = pages[pageName]?.baseRoute ?? pageName;
+    for (const layoutKey of resolveLayoutChain(layoutSourceKey, allPageKeys)) {
       if (pages[layoutKey]?.source) {
         layoutKeysSet.add(layoutKey);
       }
@@ -260,7 +261,8 @@ export async function createServerBuild(
     imports.push(`import * as ${varName} from ${JSON.stringify(importPath)};`);
 
     const converted = convertToRegex(pageName);
-    const layoutChainKeys = resolveLayoutChain(pageName, allPageKeys);
+    const layoutSourceKey = pages[pageName]?.baseRoute ?? pageName;
+    const layoutChainKeys = resolveLayoutChain(layoutSourceKey, allPageKeys);
     const layoutExprs = layoutChainKeys
       .map((k) => layoutVarMap.get(k))
       .filter(Boolean)

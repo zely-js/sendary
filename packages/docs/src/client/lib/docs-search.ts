@@ -3,8 +3,8 @@ import {
   FIELD_HEADING,
   FIELD_META,
   FIELD_TITLE,
-  SEARCH_INDEX_PATH,
   SEARCH_INDEX_VERSION,
+  getSearchIndexPath,
   normalizeText,
   tokenize,
   unpackPosting,
@@ -43,8 +43,12 @@ const BM25_B = 0.75;
 const MAX_PREFIX_EXPANSIONS = 24;
 const MAX_RESULTS_PER_DOC = 2;
 
-let cachedIndex: LoadedSearchIndex | null = null;
-let inFlightLoad: Promise<LoadedSearchIndex> | null = null;
+const cachedIndexes = new Map<string, LoadedSearchIndex>();
+const inFlightLoads = new Map<string, Promise<LoadedSearchIndex>>();
+
+function resolveIndexCacheKey(locale?: string, defaultLocale?: string): string {
+  return getSearchIndexPath(locale, defaultLocale);
+}
 
 function prepareLoadedIndex(payload: SearchIndexPayload): LoadedSearchIndex {
   const vocabulary = Object.keys(payload.index).sort();
@@ -69,15 +73,24 @@ function prepareLoadedIndex(payload: SearchIndexPayload): LoadedSearchIndex {
   };
 }
 
-export function getCachedSearchIndex(): LoadedSearchIndex | null {
-  return cachedIndex;
+export function getCachedSearchIndex(
+  locale?: string,
+  defaultLocale?: string,
+): LoadedSearchIndex | null {
+  return cachedIndexes.get(resolveIndexCacheKey(locale, defaultLocale)) ?? null;
 }
 
-export async function loadSearchIndex(): Promise<LoadedSearchIndex> {
-  if (cachedIndex) return cachedIndex;
-  if (inFlightLoad) return inFlightLoad;
+export async function loadSearchIndex(
+  locale?: string,
+  defaultLocale?: string,
+): Promise<LoadedSearchIndex> {
+  const indexPath = resolveIndexCacheKey(locale, defaultLocale);
+  const cached = cachedIndexes.get(indexPath);
+  if (cached) return cached;
+  const inFlight = inFlightLoads.get(indexPath);
+  if (inFlight) return inFlight;
 
-  inFlightLoad = fetch(SEARCH_INDEX_PATH)
+  const promise = fetch(indexPath)
     .then(async (response) => {
       if (!response.ok) {
         throw new Error(`Failed to load search index (${response.status})`);
@@ -93,19 +106,28 @@ export async function loadSearchIndex(): Promise<LoadedSearchIndex> {
         throw new Error('Invalid search index payload');
       }
 
-      cachedIndex = prepareLoadedIndex(payload);
-      return cachedIndex;
+      const loaded = prepareLoadedIndex(payload);
+      cachedIndexes.set(indexPath, loaded);
+      return loaded;
     })
     .finally(() => {
-      inFlightLoad = null;
+      inFlightLoads.delete(indexPath);
     });
 
-  return inFlightLoad;
+  inFlightLoads.set(indexPath, promise);
+  return promise;
 }
 
-export function prefetchSearchIndex(): void {
-  if (cachedIndex || inFlightLoad || typeof window === 'undefined') return;
-  void loadSearchIndex().catch(() => {
+export function prefetchSearchIndex(locale?: string, defaultLocale?: string): void {
+  const indexPath = resolveIndexCacheKey(locale, defaultLocale);
+  if (
+    cachedIndexes.has(indexPath) ||
+    inFlightLoads.has(indexPath) ||
+    typeof window === 'undefined'
+  ) {
+    return;
+  }
+  void loadSearchIndex(locale, defaultLocale).catch(() => {
     // Silent prefetch failure; modal handles retry on open.
   });
 }

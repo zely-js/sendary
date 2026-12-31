@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { router as ModuleRouter, useParams, useRouter } from '$sendary-router';
 import { Link } from 'sendary/Link';
-import config from '$sendary-docs-config';
 
 import {
   findPostInSection,
@@ -12,6 +11,7 @@ import {
 } from '../../config/docs-helpers';
 import type { NormalizedDocsCategory } from '../../config/types';
 import { dispatchSendaryEvent, SENDARY_EVENTS } from '../lib/events';
+import { useDocsLocale } from '../lib/i18n';
 
 interface CategoryMenuProps {
   category: NormalizedDocsCategory;
@@ -21,6 +21,7 @@ interface CategoryMenuProps {
 export function CategoryMenu({ category, hidden }: CategoryMenuProps) {
   const params = useParams();
   const router = useRouter();
+  const { config: localizedConfig, localizePath } = useDocsLocale();
 
   const rawCategory = params?.category;
   const rawSlug = params?.slug;
@@ -29,7 +30,7 @@ export function CategoryMenu({ category, hidden }: CategoryMenuProps) {
     : (rawCategory ?? '');
   const slugParam = Array.isArray(rawSlug) ? (rawSlug[0] ?? '') : (rawSlug ?? '');
 
-  const section = findSectionByPath(config.sections, categoryParam);
+  const section = findSectionByPath(localizedConfig.sections, categoryParam);
   const { category: activeCategory } = section
     ? findPostInSection(section, slugParam)
     : { category: undefined };
@@ -42,7 +43,7 @@ export function CategoryMenu({ category, hidden }: CategoryMenuProps) {
     }
   }, [activeCategory?.name, category.name]);
 
-  const categorySlug = normalizeCategoryName(category.name);
+  const categorySlug = normalizeCategoryName(category.dir ?? category.name);
 
   const hasCategoryPage = category.posts.some(
     (post) => post.slug.toLowerCase() === categorySlug,
@@ -61,7 +62,7 @@ export function CategoryMenu({ category, hidden }: CategoryMenuProps) {
     setHide(false);
     closeSidebar();
 
-    const href = `/${categoryParam}/${categorySlug}`;
+    const href = localizePath(`/${categoryParam}/${categorySlug}`);
     await ModuleRouter.goto(href);
     router.push(href);
   };
@@ -90,7 +91,7 @@ export function CategoryMenu({ category, hidden }: CategoryMenuProps) {
           <div key={post.slug}>
             {post.slug.toLowerCase() === categorySlug ? null : (
               <Link
-                href={`/${categoryParam}/${post.slug}`}
+                href={localizePath(`/${categoryParam}/${post.slug}`)}
                 onClick={closeSidebar}
                 className={`btn ${slugParam === post.slug ? 'active' : ''}`}
                 prefetch={false}

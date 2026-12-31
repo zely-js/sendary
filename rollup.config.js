@@ -34,6 +34,7 @@ for (const pkg of buildPkgs) {
         '$sendary-pages',
         '$sendary-docs-config',
         '$sendary-docs-theme',
+        '$sendary-i18n-config',
         'sendary/Link',
         'sendary/Head',
         'sendary/Image',

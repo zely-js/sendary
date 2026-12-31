@@ -2,25 +2,26 @@
 
 import { useMemo, useState } from 'react';
 import { Link } from 'sendary/Link';
-import config from '$sendary-docs-config';
+import { formatMessage } from '@sendary/i18n/shared';
 
 import { formatDate } from '../../config/docs-helpers';
 import type { BlogPost, DocsAuthor } from '../../config/types';
-
-function getAuthor(post: BlogPost): DocsAuthor {
-  return post.author ?? config.blog.defaultAuthor ?? { name: '' };
-}
+import { useDocsLocale } from '../lib/i18n';
 
 export function BlogList({ posts }: { posts: BlogPost[] }) {
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const { config: localizedConfig, ui, localizePath } = useDocsLocale();
+  const [selectedCategory, setSelectedCategory] = useState<string>('__all__');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const getAuthor = (post: BlogPost): DocsAuthor =>
+    post.author ?? localizedConfig.blog.defaultAuthor ?? { name: '' };
 
   const categories = useMemo(() => {
     const set = new Set<string>();
     posts.forEach((post) => {
       if (post.category) set.add(post.category);
     });
-    return ['All', ...Array.from(set)];
+    return ['__all__', ...Array.from(set)];
   }, [posts]);
 
   const filteredPosts = useMemo(() => {
@@ -37,7 +38,7 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
     const uniquePosts = Array.from(uniquePostsMap.values());
 
     const categoryMatched = uniquePosts.filter(
-      (post) => selectedCategory === 'All' || post.category === selectedCategory,
+      (post) => selectedCategory === '__all__' || post.category === selectedCategory,
     );
 
     const searchMatched = categoryMatched.filter((post) => {
@@ -80,25 +81,25 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
     });
   }, [posts, selectedCategory, searchQuery]);
 
-  const hasFilters = searchQuery.trim().length > 0 || selectedCategory !== 'All';
+  const hasFilters = searchQuery.trim().length > 0 || selectedCategory !== '__all__';
 
   const clearFilters = () => {
     setSearchQuery('');
-    setSelectedCategory('All');
+    setSelectedCategory('__all__');
   };
 
   return (
     <div className="blog-page-container">
       <header className="blog-header">
-        <h1>{config.blog.title}</h1>
-        {config.blog.description && <p>{config.blog.description}</p>}
+        <h1>{localizedConfig.blog.title}</h1>
+        {localizedConfig.blog.description && <p>{localizedConfig.blog.description}</p>}
       </header>
 
       <div className="blog-controls">
         <div
           className="blog-categories"
           role="tablist"
-          aria-label="Filter posts by category"
+          aria-label={ui.blogFilterPlaceholder}
         >
           {categories.map((category) => (
             <button
@@ -109,7 +110,7 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
               role="tab"
               aria-selected={selectedCategory === category}
             >
-              {category}
+              {category === '__all__' ? ui.blogAll : category}
             </button>
           ))}
         </div>
@@ -118,18 +119,18 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
           <i className="ri-search-line" aria-hidden="true"></i>
           <input
             type="text"
-            placeholder={config.blog.searchPlaceholder}
+            placeholder={localizedConfig.blog.searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoComplete="off"
-            aria-label="Filter posts"
+            aria-label={ui.blogFilterPlaceholder}
           />
           {searchQuery && (
             <button
               type="button"
               className="blog-search-clear no-btn"
               onClick={() => setSearchQuery('')}
-              aria-label="Clear filter"
+              aria-label={ui.clearSearch}
             >
               <i className="ri-close-line" aria-hidden="true"></i>
             </button>
@@ -140,12 +141,13 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
       {hasFilters && (
         <p className="blog-results-count" aria-live="polite">
           {filteredPosts.length === 0
-            ? 'No posts found'
-            : `Showing ${filteredPosts.length} of ${posts.length} post${
-                posts.length === 1 ? '' : 's'
-              }`}
-          {selectedCategory !== 'All' ? ` in ${selectedCategory}` : ''}
-          {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''}
+            ? ui.blogNoPosts
+            : formatMessage(ui.blogShowing, {
+                count: filteredPosts.length,
+                total: posts.length,
+              })}
+          {selectedCategory !== '__all__' ? ` ${ui.blogIn} ${selectedCategory}` : ''}
+          {searchQuery.trim() ? ` ${ui.blogMatching} "${searchQuery.trim()}"` : ''}
         </p>
       )}
 
@@ -159,7 +161,7 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
             return (
               <Link
                 key={`blog-post-${slug}`}
-                href={`/blog/${slug}`}
+                href={localizePath(`/blog/${slug}`)}
                 className={`blog-item ${isPinned ? 'is-pinned' : ''}`}
                 preload={false}
               >
@@ -173,7 +175,7 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
                       <span className="blog-item-category">{post.category}</span>
                     </>
                   )}
-                  {isPinned && <span className="blog-item-pin">Pinned</span>}
+                  {isPinned && <span className="blog-item-pin">{ui.blogPinned}</span>}
                   {post.readTime && (
                     <>
                       <span className="blog-meta-sep" aria-hidden="true">
@@ -211,15 +213,15 @@ export function BlogList({ posts }: { posts: BlogPost[] }) {
       ) : (
         <div className="blog-empty">
           <p>
-            No posts found
-            {searchQuery.trim() ? ` for "${searchQuery.trim()}"` : ''}.
+            {ui.blogNoPosts}
+            {searchQuery.trim() ? ` "${searchQuery.trim()}"` : ''}.
           </p>
           <button
             type="button"
             className="blog-clear-filters no-btn"
             onClick={clearFilters}
           >
-            Reset filters
+            {ui.blogResetFilters}
           </button>
         </div>
       )}

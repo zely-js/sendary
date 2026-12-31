@@ -26,8 +26,10 @@ import { ApiRouteManifest, dispatchApiRoute, extractApiHandlers } from '~/ssr/ha
 import { nodeRequestToFetchRequest, writeFetchResponseToNode } from '~/ssr/adapters';
 
 import { sendaryBuild, SharedBuildState } from './build';
+import { rewriteHtmlLangAndDir, stripLocalePrefix } from './builder/seo';
 import { createPageDataMiddleware } from './dev/page-data';
 import { sendaryImagePlugin } from './image-plugin';
+import type { SendaryI18nConfig } from '~/config/types';
 import { changeExtension, isSamePath, normalizePath } from '~/utils/path';
 import { ansi } from '~/utils/ansi';
 import {
@@ -286,6 +288,7 @@ export function sendary(options?: BaseConfig): Plugin[] {
     extensions: options?.extensions ?? options?.compileOptions?.extensions,
     ignore: options?.ignore ?? options?.compileOptions?.ignore,
     aliases: [...(options?.compileOptions?.aliases ?? []), ...resolvedAliases],
+    i18n: sharedState.i18n ?? options?.i18n ?? options?.compileOptions?.i18n,
   });
 
   function ensureDist(clean = false) {
@@ -308,13 +311,22 @@ export function sendary(options?: BaseConfig): Plugin[] {
     const allKeys = Object.keys(rawManif);
 
     for (const pagePath in rawManif) {
+      const entry = rawManif[pagePath];
       const converted = convertToRegex(pagePath);
-      const relativePath = relative(dist, rawManif[pagePath].client).replace(/\\/g, '/');
+      const relativePath = relative(dist, entry.client).replace(/\\/g, '/');
+      const layoutSourceKey = entry.baseRoute ?? pagePath;
       const layouts = isSpecialRouteKey(pagePath)
         ? []
-        : resolveLayoutChain(pagePath, allKeys);
-      const renderMode = rawManif[pagePath].renderMode ?? 'ssg';
-      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, catchAllParams: ${JSON.stringify(converted.catchAllParams ?? [])}, optionalCatchAllParams: ${JSON.stringify(converted.optionalCatchAllParams ?? [])}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}, renderMode: ${JSON.stringify(renderMode)}, layouts: ${JSON.stringify(layouts)}}`;
+        : resolveLayoutChain(layoutSourceKey, allKeys);
+      const renderMode = entry.renderMode ?? 'ssg';
+      const extraFields = [
+        entry.locale !== undefined ? `locale: ${JSON.stringify(entry.locale)}` : '',
+        entry.baseRoute !== undefined
+          ? `baseRoute: ${JSON.stringify(entry.baseRoute)}`
+          : '',
+      ].filter(Boolean);
+      const extraStr = extraFields.length ? `, ${extraFields.join(', ')}` : '';
+      const code = `{path: ${JSON.stringify(pagePath)}, regexp: ${converted.regex.toString()}, params: ${JSON.stringify(converted.params)}, catchAllParams: ${JSON.stringify(converted.catchAllParams ?? [])}, optionalCatchAllParams: ${JSON.stringify(converted.optionalCatchAllParams ?? [])}, buildPath: ${JSON.stringify(relativePath)}, originalPath: ${JSON.stringify(pagePath)}, renderMode: ${JSON.stringify(renderMode)}, layouts: ${JSON.stringify(layouts)}${extraStr}}`;
 
       manifest.push(code);
       _manifest_object.push({
@@ -325,9 +337,11 @@ export function sendary(options?: BaseConfig): Plugin[] {
         catchAllParams: converted.catchAllParams ?? [],
         optionalCatchAllParams: converted.optionalCatchAllParams ?? [],
         buildPath: relativePath,
-        buildServerPath: rawManif[pagePath].server,
+        buildServerPath: entry.server,
         renderMode,
         layouts,
+        ...(entry.locale !== undefined ? { locale: entry.locale } : {}),
+        ...(entry.baseRoute !== undefined ? { baseRoute: entry.baseRoute } : {}),
       });
     }
 
@@ -350,6 +364,11 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
       config(config, _env) {
         env = _env;
+        const resolvedI18n =
+          options?.i18n ??
+          sharedState.i18n ??
+          (config as { __sendaryI18n?: SendaryI18nConfig }).__sendaryI18n;
+        sharedState.i18n = resolvedI18n;
 
         config.server ??= {};
         config.server.watch ??= {};
@@ -523,13 +542,20 @@ export function sendary(options?: BaseConfig): Plugin[] {
             }
 
             if (filesToRecompile.length > 0) {
+              const uniqueSources = Array.from(
+                new Set(filesToRecompile.map((f) => f.source)),
+              );
               const recompiled = await compilePageBatch(
-                filesToRecompile.map((f) => f.source),
+                uniqueSources,
                 getCompileOptions(),
               );
               for (const { routeKey, source } of filesToRecompile) {
                 if (recompiled[source]) {
-                  _pages[routeKey] = { ...recompiled[source], source };
+                  _pages[routeKey] = {
+                    ..._pages[routeKey],
+                    ...recompiled[source],
+                    source,
+                  };
                 }
               }
               rebuildDepIndex(_pages);
@@ -831,7 +857,10 @@ export function sendary(options?: BaseConfig): Plugin[] {
 
           server.middlewares.use(
             '/.sendary/__page_data',
-            createPageDataMiddleware(findPage),
+            createPageDataMiddleware(
+              findPage,
+              () => sharedState.i18n ?? options?.i18n ?? options?.compileOptions?.i18n,
+            ),
           );
 
           return () => {
@@ -876,10 +905,17 @@ export function sendary(options?: BaseConfig): Plugin[] {
         }
       },
 
-      transformIndexHtml(html) {
-        return html
+      transformIndexHtml(html, ctx) {
+        let output = html
           .replace('%body%', '<div id="_app"></div>')
           .replace('%head%', '<script src="/.sendary/client.js" type="module"></script>');
+        const i18n = sharedState.i18n ?? options?.i18n ?? options?.compileOptions?.i18n;
+        if (i18n) {
+          const reqPath = (ctx?.originalUrl ?? ctx?.path ?? '/').split('?')[0];
+          const { locale } = stripLocalePrefix(reqPath, i18n);
+          output = rewriteHtmlLangAndDir(output, locale, i18n);
+        }
+        return output;
       },
 
       resolveId(id) {

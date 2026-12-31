@@ -3,6 +3,7 @@ import { extname, isAbsolute, join, relative } from 'node:path';
 
 import { parseFrontmatter } from 'sendary/content';
 
+import { getLocalizedDocsConfig } from '../config/resolve';
 import { getRuntimeConfig } from '../config/runtime';
 import type { BlogPost, BlogPostDetail, ResolvedDocsConfig } from '../config/types';
 import { compileMdx } from './mdx/compile';
@@ -115,8 +116,31 @@ function readLocalBlogEntries(
   return sortedPosts.map((post) => ({ post, body: bodyBySlug.get(post.slug) ?? '' }));
 }
 
+function resolveBlogDirForLocale(config: ResolvedDocsConfig, locale?: string): string {
+  const localized = getLocalizedDocsConfig(config, locale);
+  if (config.i18n && localized.locale !== localized.defaultLocale) {
+    const customDir =
+      'dir' in localized.blog ? (localized.blog.dir as string | undefined) : undefined;
+    if (customDir && customDir !== config.blog.dir) {
+      const abs = isAbsolute(customDir) ? customDir : join(config.rootDir, customDir);
+      if (existsSync(abs)) return customDir;
+    }
+    const candidates = [
+      join('locales', localized.locale, config.blog.dir),
+      join(localized.locale, config.blog.dir),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(join(config.rootDir, candidate))) {
+        return candidate;
+      }
+    }
+  }
+  return config.blog.dir;
+}
+
 export async function listBlogPosts(
   config: ResolvedDocsConfig = getRuntimeConfig(),
+  locale?: string,
 ): Promise<BlogPost[]> {
   if (!config.blog.enabled) return [];
 
@@ -124,12 +148,22 @@ export async function listBlogPosts(
     return await config.blog.provider.listPosts();
   }
 
-  return readLocalBlogEntries(config.rootDir, config.blog.dir).map((entry) => entry.post);
+  const blogDir = resolveBlogDirForLocale(config, locale);
+  const entries = readLocalBlogEntries(config.rootDir, blogDir);
+  if (
+    entries.length === 0 &&
+    blogDir !== config.blog.dir &&
+    config.i18n?.fallbackToDefault !== false
+  ) {
+    return readLocalBlogEntries(config.rootDir, config.blog.dir).map((e) => e.post);
+  }
+  return entries.map((entry) => entry.post);
 }
 
 export async function getBlogPostDetail(
   slug: string,
   config: ResolvedDocsConfig = getRuntimeConfig(),
+  locale?: string,
 ): Promise<BlogPostDetail> {
   if (!config.blog.enabled) {
     return { post: null, content: null, previousPost: null, nextPost: null };
@@ -139,8 +173,18 @@ export async function getBlogPostDetail(
     return await config.blog.provider.getPost(slug);
   }
 
-  const entries = readLocalBlogEntries(config.rootDir, config.blog.dir);
-  const index = entries.findIndex((entry) => entry.post.slug === slug);
+  const blogDir = resolveBlogDirForLocale(config, locale);
+  let entries = readLocalBlogEntries(config.rootDir, blogDir);
+  let index = entries.findIndex((entry) => entry.post.slug === slug);
+
+  if (
+    index === -1 &&
+    blogDir !== config.blog.dir &&
+    config.i18n?.fallbackToDefault !== false
+  ) {
+    entries = readLocalBlogEntries(config.rootDir, config.blog.dir);
+    index = entries.findIndex((entry) => entry.post.slug === slug);
+  }
 
   if (index === -1) {
     return { post: null, content: null, previousPost: null, nextPost: null };
@@ -154,20 +198,26 @@ export async function getBlogPostDetail(
   };
 }
 
-export async function getBlogIndexStaticProps(): Promise<{ posts: BlogPost[] }> {
-  const posts = await listBlogPosts();
+export async function getBlogIndexStaticProps(ctx?: {
+  locale?: string;
+}): Promise<{ posts: BlogPost[] }> {
+  const posts = await listBlogPosts(getRuntimeConfig(), ctx?.locale);
   return { posts };
 }
 
-export async function getBlogPostStaticParams(): Promise<Array<{ slug: string }>> {
-  const posts = await listBlogPosts();
+export async function getBlogPostStaticParams(ctx?: {
+  locale?: string;
+}): Promise<Array<{ slug: string }>> {
+  const posts = await listBlogPosts(getRuntimeConfig(), ctx?.locale);
   return posts.map((post) => ({ slug: post.slug }));
 }
 
 export async function getBlogPostStaticProps({
   params,
+  locale,
 }: {
   params: { slug: string };
+  locale?: string;
 }): Promise<{
   raw: string;
   compiled: string;
@@ -176,7 +226,11 @@ export async function getBlogPostStaticProps({
   nextPost: BlogPost | null;
 }> {
   const slug = decodeURIComponent(params.slug || '');
-  const { post, content, previousPost, nextPost } = await getBlogPostDetail(slug);
+  const { post, content, previousPost, nextPost } = await getBlogPostDetail(
+    slug,
+    getRuntimeConfig(),
+    locale,
+  );
   const raw = content ?? `# ${post?.title || slug}\n\nContent not found.`;
   const compiled = await compileMdx(raw);
 

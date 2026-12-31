@@ -167,7 +167,8 @@ const run = ()=>_async_to_generator(function*() {
                     '$sendary-router',
                     '$sendary-pages',
                     '$sendary-docs-config',
-                    '$sendary-docs-theme'
+                    '$sendary-docs-theme',
+                    '$sendary-i18n-config'
                 ],
                 jsx: 'automatic',
                 plugins: [

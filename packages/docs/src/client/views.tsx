@@ -2,7 +2,6 @@
 
 import { Fragment } from 'react';
 import { Link } from 'sendary/Link';
-import config from '$sendary-docs-config';
 
 import {
   capitalizeFirstLetter,
@@ -12,6 +11,7 @@ import {
 import type { BlogPost, NormalizedDocsPost } from '../config/types';
 import { BlogList } from './components/blog-list';
 import { TableOfContents } from './components/tableofcontents';
+import { useDocsLocale } from './lib/i18n';
 import ScrollTop from './lib/scrolltotop';
 import { getPageTitle } from './lib/site';
 import { Content } from './mdx/content';
@@ -21,24 +21,25 @@ export function SectionRedirectView() {
 }
 
 export function HomePageView({ props }: { props: { compiled: string } }) {
+  const { config: localizedConfig, localizePath } = useDocsLocale();
   const compiled = props?.compiled ?? '';
-  const actions = config.home.actions ?? [];
+  const actions = localizedConfig.home.actions ?? [];
 
   return (
     <>
-      <title>{getPageTitle()}</title>
+      <title>{getPageTitle(undefined, localizedConfig.title)}</title>
 
       <section className="home-intro">
         <div className="home-intro-inner">
-          <h1>{config.home.heading}</h1>
-          {config.home.description && (
-            <p className="home-lead">{config.home.description}</p>
+          <h1>{localizedConfig.home.heading}</h1>
+          {localizedConfig.home.description && (
+            <p className="home-lead">{localizedConfig.home.description}</p>
           )}
 
           <div className="home-actions">
             {actions.map((action, index) => (
               <Link
-                href={action.href}
+                href={localizePath(action.href)}
                 key={action.href}
                 className={index === 0 ? 'home-btn home-btn-primary' : 'home-btn'}
               >
@@ -46,8 +47,8 @@ export function HomePageView({ props }: { props: { compiled: string } }) {
               </Link>
             ))}
 
-            {config.home.command && (
-              <code className="home-command">{config.home.command}</code>
+            {localizedConfig.home.command && (
+              <code className="home-command">{localizedConfig.home.command}</code>
             )}
           </div>
         </div>
@@ -88,10 +89,12 @@ function AdjacentPageLink({
   page,
   href,
   direction,
+  label,
 }: {
   page: AdjacentPage;
   href: string;
   direction: 'previous' | 'next';
+  label: string;
 }) {
   const isPrevious = direction === 'previous';
 
@@ -103,11 +106,11 @@ function AdjacentPageLink({
       <h4>
         {isPrevious ? (
           <>
-            <i className="ri-arrow-left-line"></i> Previous
+            <i className="ri-arrow-left-line"></i> {label}
           </>
         ) : (
           <>
-            Next <i className="ri-arrow-right-line"></i>
+            {label} <i className="ri-arrow-right-line"></i>
           </>
         )}
       </h4>
@@ -125,13 +128,16 @@ function PostNavigation({
   nextPage: AdjacentPage;
   directory: string;
 }) {
+  const { ui, localizePath } = useDocsLocale();
+
   return (
     <div className="prenext">
       {previousPage.title ? (
         <AdjacentPageLink
           page={previousPage}
-          href={`/${directory}/${previousPage.url}`}
+          href={localizePath(`/${directory}/${previousPage.url}`)}
           direction="previous"
+          label={ui.previous}
         />
       ) : (
         <div></div>
@@ -140,8 +146,9 @@ function PostNavigation({
       {nextPage.title ? (
         <AdjacentPageLink
           page={nextPage}
-          href={`/${directory}/${nextPage.url}`}
+          href={localizePath(`/${directory}/${nextPage.url}`)}
           direction="next"
+          label={ui.next}
         />
       ) : (
         <div></div>
@@ -158,6 +165,8 @@ export interface DocPageViewProps {
     target: NormalizedDocsPost;
     targetcategory: string | null;
     directory: string;
+    isFallback?: boolean;
+    locale?: string;
   };
 }
 
@@ -165,6 +174,7 @@ export function DocPageView({
   params,
   props: { compiled, posts, target, targetcategory, directory },
 }: DocPageViewProps) {
+  const { config: localizedConfig } = useDocsLocale();
   const postIndex = posts.findIndex((post) => post.slug === params.slug);
 
   const prev = posts[postIndex - 1];
@@ -182,7 +192,8 @@ export function DocPageView({
 
   const postName = target?.title ?? params.slug;
   const sectionLabel =
-    findSectionByPath(config.sections, params.category)?.label ?? params.category;
+    findSectionByPath(localizedConfig.sections, params.category)?.label ??
+    params.category;
   const breadcrumbPath = [sectionLabel, (targetcategory || '').toLowerCase()];
 
   if (breadcrumbPath[1] !== postName.toLowerCase()) {
@@ -192,7 +203,7 @@ export function DocPageView({
   return (
     <>
       <ScrollTop />
-      <title>{getPageTitle(postName)}</title>
+      <title>{getPageTitle(postName, localizedConfig.title)}</title>
       <div className="content-flex">
         <div className="post">
           <DocBreadcrumbs path={breadcrumbPath} />
@@ -221,12 +232,13 @@ export function DocPageView({
 }
 
 export function BlogIndexView({ props }: { props?: { posts?: BlogPost[] } }) {
+  const { config: localizedConfig } = useDocsLocale();
   const posts = props?.posts ?? [];
 
   return (
     <>
       <ScrollTop />
-      <title>{getPageTitle(config.blog.title)}</title>
+      <title>{getPageTitle(localizedConfig.blog.title, localizedConfig.title)}</title>
       <BlogList posts={posts} />
     </>
   );
@@ -246,33 +258,35 @@ export interface BlogPostViewProps {
 export function BlogPostView({
   props: { compiled, target, previousPost, nextPost },
 }: BlogPostViewProps) {
+  const { config: localizedConfig, ui, localizePath } = useDocsLocale();
+
   if (!target) {
     return (
       <>
         <ScrollTop />
-        <title>{getPageTitle('Not Found')}</title>
+        <title>{getPageTitle(ui.blogNotFound, localizedConfig.title)}</title>
         <div className="blog-article-container">
-          <Link href="/blog" className="article-back-link">
-            <i className="ri-arrow-left-line"></i> {config.blog.title}
+          <Link href={localizePath('/blog')} className="article-back-link">
+            <i className="ri-arrow-left-line"></i> {localizedConfig.blog.title}
           </Link>
           <header className="article-header">
-            <h1>Post not found</h1>
+            <h1>{ui.blogNotFound}</h1>
           </header>
         </div>
       </>
     );
   }
 
-  const author = target.author ?? config.blog.defaultAuthor;
+  const author = target.author ?? localizedConfig.blog.defaultAuthor;
 
   return (
     <>
       <ScrollTop />
-      <title>{getPageTitle(target.title)}</title>
+      <title>{getPageTitle(target.title, localizedConfig.title)}</title>
 
       <div className="blog-article-container">
-        <Link href="/blog" className="article-back-link">
-          <i className="ri-arrow-left-line"></i> {config.blog.title}
+        <Link href={localizePath('/blog')} className="article-back-link">
+          <i className="ri-arrow-left-line"></i> {localizedConfig.blog.title}
         </Link>
 
         <header className="article-header">
@@ -306,8 +320,11 @@ export function BlogPostView({
         {(previousPost || nextPost) && (
           <div className="article-footer-nav">
             {previousPost ? (
-              <Link href={`/blog/${previousPost.slug}`} className="nav-card prev">
-                <span className="nav-label">Previous</span>
+              <Link
+                href={localizePath(`/blog/${previousPost.slug}`)}
+                className="nav-card prev"
+              >
+                <span className="nav-label">{ui.previous}</span>
                 <span className="nav-title">{previousPost.title}</span>
               </Link>
             ) : (
@@ -315,8 +332,11 @@ export function BlogPostView({
             )}
 
             {nextPost ? (
-              <Link href={`/blog/${nextPost.slug}`} className="nav-card next">
-                <span className="nav-label">Next</span>
+              <Link
+                href={localizePath(`/blog/${nextPost.slug}`)}
+                className="nav-card next"
+              >
+                <span className="nav-label">{ui.next}</span>
                 <span className="nav-title">{nextPost.title}</span>
               </Link>
             ) : (

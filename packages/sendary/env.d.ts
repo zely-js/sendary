@@ -20,6 +20,8 @@ declare module '$sendary-manifest' {
     renderMode?: 'ssg' | 'ssr' | 'spa';
     layouts?: string[];
     allowedParams?: Record<string, string[]>;
+    locale?: string;
+    baseRoute?: string;
   }
 
   export interface SSRCacheOptions {

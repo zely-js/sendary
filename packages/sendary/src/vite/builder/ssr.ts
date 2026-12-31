@@ -23,14 +23,19 @@ import { isSpecialRouteKey, resolveLayoutChain } from '~/utils/urlPath';
 import { resetIslandCounter } from '~/components/island-counter';
 import { runWithSSRContext, SSRRenderContext } from '~/ssr/context';
 import { getSpaShellPath, isDynamicRoute } from '~/ssr/adapters';
-import { TrailingSlashPolicy } from '~/config/types';
+import { SendaryI18nConfig, TrailingSlashPolicy } from '~/config/types';
 import {
   RedirectResult,
   SendaryErrorComponent,
   SendaryLayout,
   SendaryPage,
 } from '../type';
-import { withBase } from './seo';
+import {
+  generateHreflangLinks,
+  rewriteHtmlLangAndDir,
+  stripLocalePrefix,
+  withBase,
+} from './seo';
 
 import {
   getDefaultConcurrency,
@@ -50,6 +55,7 @@ interface SSRProps {
   scripts: string[];
   base?: string;
   status?: number;
+  locale?: string;
 }
 
 export function parsePathname(url: string) {
@@ -247,6 +253,7 @@ export const serverRendering = (
     scripts,
     base,
     status,
+    locale,
   }: SSRProps,
 ) => {
   resetIslandCounter();
@@ -256,6 +263,7 @@ export const serverRendering = (
     preload: [],
     head: [],
     islandCounter: 0,
+    locale,
   };
 
   const component = React.createElement(children, {
@@ -392,6 +400,34 @@ function renderRedirectHtml(destination: string): string {
 `;
 }
 
+function applyI18nToHtml(
+  html: string,
+  route: string,
+  locale: string | undefined,
+  i18n?: SendaryI18nConfig,
+  site?: string,
+  base?: string,
+  trailingSlash?: TrailingSlashPolicy,
+): string {
+  if (!i18n) return html;
+  const resolvedLocale = locale ?? stripLocalePrefix(route, i18n).locale;
+  let result = rewriteHtmlLangAndDir(html, resolvedLocale, i18n);
+
+  const hreflangLinks = generateHreflangLinks(
+    route,
+    i18n,
+    site ?? i18n.site,
+    base,
+    trailingSlash,
+  );
+  if (hreflangLinks.length > 0) {
+    const tagBlock = hreflangLinks.join('\n');
+    result = result.replace(/<\/head>/i, (match) => `${tagBlock}\n${match}`);
+  }
+
+  return result;
+}
+
 export async function createStaticHTML(
   pages: Awaited<ReturnType<typeof compilePages>>,
   outdir: string,
@@ -403,6 +439,8 @@ export async function createStaticHTML(
     paramsCache?: Map<string, Record<string, string>[] | null>;
     concurrency?: number;
     base?: string;
+    site?: string;
+    i18n?: SendaryI18nConfig;
     trailingSlash?: TrailingSlashPolicy;
     notFoundRoutes?: Set<string>;
     redirects?: Map<string, RedirectResult['redirect']>;
@@ -472,6 +510,7 @@ export async function createStaticHTML(
     params: Record<string, string>;
     cssFiles: string[];
     scripts: string[];
+    locale?: string;
   }> = [];
 
   for (const pageName in pages) {
@@ -480,11 +519,12 @@ export async function createStaticHTML(
     }
 
     const page = pages[pageName];
+    const layoutSourceKey = page.baseRoute ?? pageName;
     if (page.renderMode === 'spa') {
       const compiledFile = relative(process.cwd(), page.client).replace(/\\/g, '/');
       const cssFiles = collectCssFiles(manifest, compiledFile);
       const scripts = collectJavaScriptFiles(manifest, compiledFile);
-      const layoutKeys = resolveLayoutChain(pageName, allPageKeys);
+      const layoutKeys = resolveLayoutChain(layoutSourceKey, allPageKeys);
       const pageLayouts = await Promise.all(layoutKeys.map(loadLayoutByKey));
       const chainCss = pageLayouts.flatMap((l) => l.css);
       const chainScripts = pageLayouts.map((l) => l.script).filter(Boolean) as string[];
@@ -517,10 +557,19 @@ export async function createStaticHTML(
       if (data[PAGE_DYNAMIC_EXPORT] === true || data[PAGE_SERVER_SIDE_DATA_FUNCTION]) {
         continue;
       }
+      const i18n = options?.i18n;
+      const paramsCtx = i18n
+        ? {
+            locale: page.locale ?? i18n.defaultLocale,
+            defaultLocale: i18n.defaultLocale,
+            locales: Array.from(new Set([i18n.defaultLocale, ...i18n.locales])),
+          }
+        : undefined;
       paramsList = await getStaticParams(
         pageName,
         data,
         'An error occurred while generating HTML file. - Static params function must return array.',
+        paramsCtx,
       );
     }
 
@@ -529,7 +578,7 @@ export async function createStaticHTML(
     const scripts = collectJavaScriptFiles(manifest, compiledFile);
     const Client = await getClientComponent(page.client);
 
-    const layoutKeys = resolveLayoutChain(pageName, allPageKeys);
+    const layoutKeys = resolveLayoutChain(layoutSourceKey, allPageKeys);
     const pageLayouts = await Promise.all(layoutKeys.map(loadLayoutByKey));
     const layoutComponents = pageLayouts.length
       ? pageLayouts.map((l) => l.Component)
@@ -567,6 +616,7 @@ export async function createStaticHTML(
         params: params ?? {},
         cssFiles: getUniqueArray([...cssFiles, ...chainCss]),
         scripts: getUniqueArray([...chainScripts, ...scripts].filter(Boolean)),
+        locale: page.locale ?? options?.i18n?.defaultLocale,
       });
     }
   }
@@ -590,9 +640,19 @@ export async function createStaticHTML(
       path: task.route,
       scripts: task.scripts,
       base: options?.base,
+      locale: task.locale,
     };
 
     let html = serverRendering(task.Client, ssrProps);
+    html = applyI18nToHtml(
+      html,
+      task.route,
+      task.locale,
+      options?.i18n,
+      options?.site,
+      options?.base,
+      options?.trailingSlash,
+    );
     if (options?.onPageRendered) {
       const transformed = await options.onPageRendered({
         route: task.route,

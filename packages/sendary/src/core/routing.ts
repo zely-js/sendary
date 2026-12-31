@@ -5,9 +5,10 @@ import {
   compileApiRouteBatch,
   compilePageBatch,
 } from '~/compiler';
-import { CompileOptions } from '~/config/types';
+import { CompileOptions, SendaryI18nConfig } from '~/config/types';
 import { scanApiFiles, scanPageFiles } from '~/utils/fs';
 import { prettyURL } from '~/utils/url';
+import { isRouteGroupSegment, isSpecialRouteKey } from '~/utils/urlPath';
 
 export type CompiledRouteEntry = {
   server: string;
@@ -15,7 +16,85 @@ export type CompiledRouteEntry = {
   renderMode?: RenderMode;
   source?: string;
   dependencies?: string[];
+  locale?: string;
+  baseRoute?: string;
 };
+
+function normalizeRouteForExclude(routeKey: string): string {
+  const withoutExt = routeKey.replace(/\.[^/.]+$/, '');
+  const segments = withoutExt
+    .split('/')
+    .filter((seg) => seg !== '' && !isRouteGroupSegment(seg));
+  const joined = `/${segments.join('/')}`.replace(/\/index$/, '');
+  return joined || '/';
+}
+
+function isRouteExcludedFromI18n(
+  routeKey: string,
+  exclude?: Array<string | RegExp>,
+): boolean {
+  if (!exclude || exclude.length === 0) return false;
+  const normalized = normalizeRouteForExclude(routeKey);
+  return exclude.some((pattern) => {
+    if (typeof pattern === 'string') {
+      const target = pattern.startsWith('/') ? pattern : `/${pattern}`;
+      const cleanTarget = target.length > 1 ? target.replace(/\/+$/, '') : target;
+      return normalized === cleanTarget || normalized.startsWith(`${cleanTarget}/`);
+    }
+    return pattern.test(normalized);
+  });
+}
+
+/**
+ * Expands compiled route entries across configured locales without recompiling
+ * the underlying page modules.
+ */
+export function expandRoutesWithI18n(
+  pages: Record<string, CompiledRouteEntry>,
+  i18n?: SendaryI18nConfig,
+): Record<string, CompiledRouteEntry> {
+  if (!i18n || !Array.isArray(i18n.locales) || i18n.locales.length === 0) {
+    return pages;
+  }
+
+  const defaultLocale = i18n.defaultLocale || i18n.locales[0];
+  const uniqueLocales = Array.from(new Set([defaultLocale, ...i18n.locales]));
+  const expanded: Record<string, CompiledRouteEntry> = {};
+
+  for (const [routeKey, entry] of Object.entries(pages)) {
+    if (isSpecialRouteKey(routeKey) || isRouteExcludedFromI18n(routeKey, i18n.exclude)) {
+      expanded[routeKey] = entry;
+      continue;
+    }
+
+    if (!i18n.prefixDefaultLocale) {
+      expanded[routeKey] = {
+        ...entry,
+        locale: defaultLocale,
+        baseRoute: routeKey,
+      };
+    }
+
+    for (const locale of uniqueLocales) {
+      if (locale === defaultLocale && !i18n.prefixDefaultLocale) {
+        continue;
+      }
+
+      const localizedKey = `/${locale}${routeKey.startsWith('/') ? routeKey : `/${routeKey}`}`;
+      if (localizedKey in pages || localizedKey in expanded) {
+        continue;
+      }
+
+      expanded[localizedKey] = {
+        ...entry,
+        locale,
+        baseRoute: routeKey,
+      };
+    }
+  }
+
+  return expanded;
+}
 
 export type CompiledApiRouteEntry = {
   server: string;
@@ -92,7 +171,7 @@ export async function compilePages(
     output[name] = { ...compiledPages[entry.file], source: entry.file };
   }
 
-  return output;
+  return expandRoutesWithI18n(output, compileOptions?.i18n);
 }
 
 /**

@@ -1,17 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { usePathname } from '$sendary-router';
 import { Link } from 'sendary/Link';
 import config from '$sendary-docs-config';
 
 import { findSectionByPath } from '../../config/docs-helpers';
 import { dispatchSendaryEvent, SENDARY_EVENTS } from '../lib/events';
 import { prefetchSearchIndex } from '../lib/docs-search';
+import { useDocsLocale } from '../lib/i18n';
 import { useBodyScrollLock } from '../lib/use-body-scroll-lock';
 import { useTheme } from '../lib/use-theme';
 import { Popover } from './popper';
 import { TextLabel } from './label';
+import { LocaleSelector } from './locale-selector';
 import { ThemeSelector } from './theme-selector';
 
 function isActiveHref(href: string, path: string): boolean {
@@ -60,18 +61,26 @@ function useHeaderScrolled(path: string, route: string): boolean {
 }
 
 export function Header() {
-  const fullPathname = usePathname();
-  const path = fullPathname.split('/')[1] ?? '';
+  const {
+    enabled: i18nEnabled,
+    locale,
+    defaultLocale,
+    barePathname,
+    config: localizedConfig,
+    ui,
+    localizePath,
+  } = useDocsLocale();
+  const path = barePathname.split('/')[1] ?? '';
 
   const { theme, toggle } = useTheme(config.theme.defaultMode);
-  const isScrolled = useHeaderScrolled(path, fullPathname);
+  const isScrolled = useHeaderScrolled(path, barePathname);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   useBodyScrollLock(mobileMenuOpen);
 
   useEffect(() => {
     setMobileMenuOpen(false);
-  }, [fullPathname]);
+  }, [barePathname]);
 
   useEffect(() => {
     const closeDrawer = () => setMobileMenuOpen(false);
@@ -82,24 +91,27 @@ export function Header() {
 
   const toggleMobileMenu = () => setMobileMenuOpen((open) => !open);
   const closeMobileMenu = () => setMobileMenuOpen(false);
+  const handlePrefetchSearch = () => prefetchSearchIndex(locale, defaultLocale);
 
   return (
     <header className={`header-container text ${isScrolled ? 'scrolled' : ''}`}>
       <div className="header">
         <div className="header-left">
-          <Link className="item-1 logo" href="/">
-            {config.name}
-            {config.badge && <span className="docs-icon">{config.badge}</span>}
+          <Link className="item-1 logo" href={localizePath('/')}>
+            {localizedConfig.name}
+            {localizedConfig.badge && (
+              <span className="docs-icon">{localizedConfig.badge}</span>
+            )}
           </Link>
 
           <nav className="item-2 desktop-nav" aria-label="Main navigation">
-            {config.nav.map((item) => {
+            {localizedConfig.nav.map((item) => {
               if (item.type === 'popover') {
                 return (
                   <Popover text={item.title} key={item.title}>
                     {item.children.map((child) => (
                       <div className="menu-item text-inter" key={child.title}>
-                        <Link href={child.href} className="menu-container">
+                        <Link href={localizePath(child.href)} className="menu-container">
                           <div className="menu-icon">
                             <i className={child.icon}></i>
                           </div>
@@ -116,7 +128,7 @@ export function Header() {
 
               return (
                 <Link
-                  href={item.href}
+                  href={localizePath(item.href)}
                   className={`btn focuser ${
                     isActiveHref(item.href, path) ? 'active-link' : ''
                   }`}
@@ -134,26 +146,31 @@ export function Header() {
             <button
               className="docs-search-box"
               onClick={() => dispatchSendaryEvent(SENDARY_EVENTS.openSearch)}
-              onMouseEnter={prefetchSearchIndex}
-              onFocus={prefetchSearchIndex}
-              aria-label="Search documentation"
+              onMouseEnter={handlePrefetchSearch}
+              onFocus={handlePrefetchSearch}
+              aria-label={ui.searchLabel}
               aria-keyshortcuts="Control+K Meta+K"
             >
               <i className="ri-search-line" aria-hidden="true"></i>
-              <span>Search docs...</span>
+              <span>{ui.searchDocs}</span>
               <kbd>Ctrl K</kbd>
             </button>
           )}
           <div className="desktop-actions">
-            {config.changelog && (
-              <TextLabel text={config.changelog.label}>
-                <Link href={config.changelog.href} aria-label={config.changelog.label}>
+            {localizedConfig.changelog && (
+              <TextLabel text={localizedConfig.changelog.label}>
+                <Link
+                  href={localizePath(localizedConfig.changelog.href)}
+                  aria-label={localizedConfig.changelog.label}
+                >
                   <p className="news-bell">
                     <i className="ri-receipt-line"></i>
                   </p>
                 </Link>
               </TextLabel>
             )}
+
+            <LocaleSelector variant="header" />
 
             <ThemeSelector theme={theme} onToggle={toggle} />
 
@@ -164,7 +181,7 @@ export function Header() {
                   rel="noopener noreferrer"
                   href={config.github}
                   className="big-icon"
-                  aria-label="GitHub repository"
+                  aria-label={ui.githubRepo}
                 >
                   <i className="ri-github-fill"></i>
                 </a>
@@ -177,9 +194,9 @@ export function Header() {
               <button
                 className="no-btn docs-search-trigger"
                 onClick={() => dispatchSendaryEvent(SENDARY_EVENTS.openSearch)}
-                onMouseEnter={prefetchSearchIndex}
-                onFocus={prefetchSearchIndex}
-                aria-label="Search documentation"
+                onMouseEnter={handlePrefetchSearch}
+                onFocus={handlePrefetchSearch}
+                aria-label={ui.searchLabel}
               >
                 <i className="ri-search-line"></i>
               </button>
@@ -190,7 +207,7 @@ export function Header() {
             <button
               className="no-btn mobile-hamburger-btn"
               onClick={toggleMobileMenu}
-              aria-label="Toggle navigation menu"
+              aria-label={ui.navigation}
               aria-expanded={mobileMenuOpen}
             >
               <i className={mobileMenuOpen ? 'ri-close-line' : 'ri-menu-line'}></i>
@@ -203,12 +220,12 @@ export function Header() {
         <div className="mobile-menu-overlay" onClick={closeMobileMenu}>
           <div className="mobile-menu-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-menu-links">
-              {config.nav.map((item) => {
+              {localizedConfig.nav.map((item) => {
                 if (item.type === 'popover') {
                   return item.children.map((child) => (
                     <Link
                       key={child.title}
-                      href={child.href}
+                      href={localizePath(child.href)}
                       className="mobile-menu-item"
                       onClick={closeMobileMenu}
                     >
@@ -221,7 +238,7 @@ export function Header() {
                 return (
                   <Link
                     key={item.title}
-                    href={item.href}
+                    href={localizePath(item.href)}
                     className={`mobile-menu-item ${
                       isActiveHref(item.href, path) ? 'active' : ''
                     }`}
@@ -239,14 +256,14 @@ export function Header() {
                 );
               })}
 
-              {config.changelog && (
+              {localizedConfig.changelog && (
                 <Link
-                  href={config.changelog.href}
+                  href={localizePath(localizedConfig.changelog.href)}
                   className="mobile-menu-item"
                   onClick={closeMobileMenu}
                 >
                   <i className="ri-receipt-line"></i>
-                  <span>{config.changelog.label}</span>
+                  <span>{localizedConfig.changelog.label}</span>
                 </Link>
               )}
 
@@ -259,14 +276,20 @@ export function Header() {
                   onClick={closeMobileMenu}
                 >
                   <i className="ri-github-fill"></i>
-                  <span>GitHub Repository</span>
+                  <span>{ui.githubRepo}</span>
                 </a>
               )}
             </div>
 
             <div className="mobile-menu-footer">
+              {i18nEnabled && (
+                <div className="mobile-theme-switch mobile-locale-switch">
+                  <span>{ui.language}</span>
+                  <LocaleSelector variant="mobile" />
+                </div>
+              )}
               <div className="mobile-theme-switch">
-                <span>Appearance</span>
+                <span>{ui.appearance}</span>
                 <ThemeSelector theme={theme} onToggle={toggle} />
               </div>
             </div>

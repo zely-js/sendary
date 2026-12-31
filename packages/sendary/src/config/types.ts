@@ -1,5 +1,42 @@
 export type TrailingSlashPolicy = 'always' | 'never' | 'preserve';
 
+export interface SendaryI18nConfig {
+  /**
+   * Default locale code (e.g. `'en'`).
+   */
+  defaultLocale: string;
+  /**
+   * All supported locale codes (e.g. `['en', 'ko']`).
+   */
+  locales: string[];
+  /**
+   * When `true`, the default locale is also prefixed with `/<defaultLocale>`.
+   * @default false
+   */
+  prefixDefaultLocale?: boolean;
+  /**
+   * Route paths (e.g. `'/admin'` or `/^\/api\//`) excluded from locale expansion.
+   */
+  exclude?: Array<string | RegExp>;
+  /**
+   * Optional mapping of locale code to `<html lang="...">` attribute value.
+   */
+  htmlLangs?: Record<string, string>;
+  /**
+   * Optional mapping of locale code to text direction (`'ltr' | 'rtl'`).
+   */
+  dirs?: Record<string, 'ltr' | 'rtl'>;
+  /**
+   * Emit `<link rel="alternate" hreflang="..." />` tags when `site` is configured.
+   * @default true
+   */
+  hreflang?: boolean;
+  /**
+   * Optional canonical site origin used for `hreflang` links when `BaseConfig.site` is omitted.
+   */
+  site?: string;
+}
+
 export type BuiltinServerAdapter = 'node' | 'cloudflare' | 'vercel' | 'netlify' | 'none';
 
 export interface VercelAdapterOptions {
@@ -217,6 +254,10 @@ export interface BaseConfig {
    */
   ssrCache?: SSRCacheConfig;
   /**
+   * Optional built-in i18n routing and HTML metadata configuration.
+   */
+  i18n?: SendaryI18nConfig;
+  /**
    * Called after all static routes have been resolved before rendering.
    */
   onRoutesResolved?: (routes: string[]) => void | Promise<void>;
@@ -287,4 +328,8 @@ export interface CompileOptions {
    * Additional esbuild plugins appended to page/API compilation builds.
    */
   esbuildPlugins?: import('esbuild').Plugin[];
+  /**
+   * Optional i18n configuration used during route expansion.
+   */
+  i18n?: SendaryI18nConfig;
 }

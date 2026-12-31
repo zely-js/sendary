@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
+import { localizePath } from '@sendary/i18n/shared';
 import { notFound, redirect } from 'sendary';
 
 import {
@@ -9,8 +10,14 @@ import {
   findSectionByTitle,
   getPostsInSection,
 } from '../config/docs-helpers';
+import { getLocalizedDocsConfig } from '../config/resolve';
 import { getRuntimeConfig } from '../config/runtime';
-import type { NormalizedDocsPost } from '../config/types';
+import type {
+  NormalizedDocsCategory,
+  NormalizedDocsPost,
+  NormalizedDocsSection,
+  ResolvedDocsConfig,
+} from '../config/types';
 import { compileMdx } from './mdx/compile';
 
 export interface DocPageParams {
@@ -24,11 +31,29 @@ export interface DocPageData {
   target: NormalizedDocsPost;
   targetcategory: string | null;
   directory: string;
+  isFallback?: boolean;
+  locale?: string;
 }
 
-export async function getHomeStaticProps(): Promise<{ compiled: string }> {
+function getDocsI18nRouting(config: ResolvedDocsConfig) {
+  if (!config.i18n) return null;
+  return {
+    defaultLocale: config.i18n.defaultLocale,
+    locales: config.i18n.localeKeys,
+    prefixDefaultLocale: config.i18n.prefixDefaultLocale,
+  };
+}
+
+export async function getHomeStaticProps(ctx?: {
+  locale?: string;
+}): Promise<{ compiled: string }> {
   const config = getRuntimeConfig();
-  const readme = config.home.readme;
+  const localized = getLocalizedDocsConfig(config, ctx?.locale);
+  const localizedReadme =
+    'readme' in localized.home
+      ? (localized.home.readme as string | undefined)
+      : undefined;
+  const readme = localizedReadme ?? config.home.readme;
 
   if (!readme) {
     return { compiled: '' };
@@ -59,22 +84,28 @@ export async function getHomeStaticProps(): Promise<{ compiled: string }> {
   }
 }
 
-export async function getSectionIndexStaticParams(): Promise<
-  Array<{ category: string }>
-> {
+export async function getSectionIndexStaticParams(ctx?: {
+  locale?: string;
+}): Promise<Array<{ category: string }>> {
   const config = getRuntimeConfig();
-  return config.sections.map((section) => ({
+  const localized = getLocalizedDocsConfig(config, ctx?.locale);
+  return localized.sections.map((section) => ({
     category: section.title,
   }));
 }
 
 export async function getSectionIndexStaticProps({
   params,
+  locale,
 }: {
   params: { category: string };
+  locale?: string;
 }): Promise<ReturnType<typeof redirect> | ReturnType<typeof notFound>> {
   const config = getRuntimeConfig();
+  const localized = getLocalizedDocsConfig(config, locale);
   const section =
+    findSectionByTitle(localized.sections, params.category) ??
+    findSectionByPath(localized.sections, params.category) ??
     findSectionByTitle(config.sections, params.category) ??
     findSectionByPath(config.sections, params.category);
 
@@ -82,12 +113,21 @@ export async function getSectionIndexStaticProps({
     return notFound();
   }
 
-  return redirect(`/${section.directory}/${section.target}`);
+  const rawDest = `/${section.title.toLowerCase()}/${section.target}`;
+  const routing = getDocsI18nRouting(config);
+  const destination = routing
+    ? localizePath(rawDest, localized.locale, routing)
+    : rawDest;
+
+  return redirect(destination);
 }
 
-export async function getDocStaticParams(): Promise<DocPageParams[]> {
+export async function getDocStaticParams(ctx?: {
+  locale?: string;
+}): Promise<DocPageParams[]> {
   const config = getRuntimeConfig();
-  return config.sections.flatMap((section) =>
+  const localized = getLocalizedDocsConfig(config, ctx?.locale);
+  return localized.sections.flatMap((section) =>
     section.category.flatMap((category) =>
       category.posts.map((post) => ({
         slug: post.slug,
@@ -97,35 +137,102 @@ export async function getDocStaticParams(): Promise<DocPageParams[]> {
   );
 }
 
-function readDocSource(
-  rootDir: string,
-  directory: string,
-  categoryName: string,
-  slug: string,
-): string | null {
-  const candidates = [
-    join(rootDir, directory, categoryName.toLowerCase(), `${slug}.mdx`),
-    join(rootDir, directory, categoryName.toLowerCase(), `${slug}.md`),
-    join(rootDir, directory, `${slug}.mdx`),
-    join(rootDir, directory, `${slug}.md`),
-  ];
-
+function readFirstExisting(candidates: string[]): string | null {
   for (const candidate of candidates) {
     if (existsSync(candidate)) {
       return readFileSync(candidate, 'utf-8');
     }
   }
-
   return null;
+}
+
+function buildDocCandidates(
+  baseDir: string,
+  categoryDirs: string[],
+  slug: string,
+): string[] {
+  const candidates: string[] = [];
+  for (const catDir of categoryDirs) {
+    candidates.push(join(baseDir, catDir, `${slug}.mdx`));
+    candidates.push(join(baseDir, catDir, `${slug}.md`));
+  }
+  candidates.push(join(baseDir, `${slug}.mdx`));
+  candidates.push(join(baseDir, `${slug}.md`));
+  return candidates;
+}
+
+export function resolveDocMarkdownSource(
+  config: ResolvedDocsConfig,
+  section: NormalizedDocsSection,
+  targetCategory: NormalizedDocsCategory | undefined,
+  slug: string,
+  locale?: string,
+): { raw: string | null; isFallback: boolean } {
+  const localized = getLocalizedDocsConfig(config, locale);
+  const activeLocale = localized.locale;
+  const defaultLocale = localized.defaultLocale;
+  const defaultSection = findSectionByTitle(config.sections, section.title) ?? section;
+  const defaultDirectory = defaultSection.directory;
+  const defaultCategory = findPostInSection(defaultSection, slug).category;
+
+  const categoryDirs = Array.from(
+    new Set(
+      [
+        targetCategory?.dir,
+        targetCategory?.name.toLowerCase(),
+        defaultCategory?.dir,
+        defaultCategory?.name.toLowerCase(),
+      ].filter((value): value is string => Boolean(value && value.trim())),
+    ),
+  );
+
+  if (config.i18n && activeLocale !== defaultLocale) {
+    const localizedBaseDirs: string[] = [];
+    if (section.directory !== defaultDirectory) {
+      localizedBaseDirs.push(join(config.rootDir, section.directory));
+    }
+    localizedBaseDirs.push(
+      join(config.rootDir, 'locales', activeLocale, defaultDirectory),
+      join(config.rootDir, activeLocale, defaultDirectory),
+      join(config.rootDir, defaultDirectory, activeLocale),
+    );
+
+    const uniqueBaseDirs = Array.from(new Set(localizedBaseDirs));
+    for (const baseDir of uniqueBaseDirs) {
+      const raw = readFirstExisting(buildDocCandidates(baseDir, categoryDirs, slug));
+      if (raw !== null) {
+        return { raw, isFallback: false };
+      }
+    }
+
+    if (!config.i18n.fallbackToDefault) {
+      return { raw: null, isFallback: false };
+    }
+
+    const fallbackRaw = readFirstExisting(
+      buildDocCandidates(join(config.rootDir, defaultDirectory), categoryDirs, slug),
+    );
+    return { raw: fallbackRaw, isFallback: fallbackRaw !== null };
+  }
+
+  const defaultRaw = readFirstExisting(
+    buildDocCandidates(join(config.rootDir, section.directory), categoryDirs, slug),
+  );
+  return { raw: defaultRaw, isFallback: false };
 }
 
 export async function getDocStaticProps({
   params,
+  locale,
 }: {
   params: DocPageParams;
+  locale?: string;
 }): Promise<DocPageData | ReturnType<typeof notFound>> {
   const config = getRuntimeConfig();
-  const section = findSectionByTitle(config.sections, params.category);
+  const localized = getLocalizedDocsConfig(config, locale);
+  const section =
+    findSectionByTitle(localized.sections, params.category) ??
+    findSectionByTitle(config.sections, params.category);
 
   if (!section) {
     return notFound();
@@ -141,10 +248,16 @@ export async function getDocStaticProps({
     return notFound();
   }
 
-  const directory = section.directory;
+  const directory = section.title.toLowerCase();
+  const resolved = resolveDocMarkdownSource(
+    config,
+    section,
+    targetCategory,
+    target.slug,
+    localized.locale,
+  );
   const raw =
-    readDocSource(config.rootDir, directory, targetCategory?.name ?? '', target.slug) ??
-    `# ${target.title || target.slug}\n\nDocument content not found.`;
+    resolved.raw ?? `# ${target.title || target.slug}\n\nDocument content not found.`;
 
   const compiled = await compileMdx(raw);
 
@@ -154,5 +267,7 @@ export async function getDocStaticProps({
     target,
     targetcategory: targetCategory?.name ?? null,
     directory,
+    isFallback: resolved.isFallback,
+    locale: localized.locale,
   };
 }

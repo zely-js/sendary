@@ -11,6 +11,7 @@ export interface SSRRenderContext {
   preload: string[];
   head: SSRHeadEntry[];
   islandCounter: number;
+  locale?: string;
 }
 
 const ssrStorage = new AsyncLocalStorage<SSRRenderContext>();
@@ -29,6 +30,7 @@ export function runWithSSRContext<T>(
     preload: initial.preload,
     head: initial.head,
     islandCounter: initial.islandCounter ?? 0,
+    locale: initial.locale,
   };
 
   (globalThis as any).__SENDARY_GET_SSR_CONTEXT__ = getSSRContext;

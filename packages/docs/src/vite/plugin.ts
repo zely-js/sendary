@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv, searchForWorkspaceRoot, type Plugin } from 'vite';
 import { sendary } from 'sendary';
+import { sendaryI18n } from '@sendary/i18n';
 
 import { loadDocsConfig } from '../config/loader';
 import { resolveDocsConfig, serializeClientConfig } from '../config/resolve';
@@ -160,6 +161,10 @@ export async function sendaryDocs(
         ...(viteConfig.optimizeDeps.exclude ?? []),
         '@sendary/docs',
         '@sendary/docs/client',
+        '@sendary/i18n',
+        '@sendary/i18n/client',
+        '@sendary/i18n/shared',
+        '$sendary-i18n-config',
         CONFIG_VIRTUAL_ID,
         THEME_VIRTUAL_ID,
       ];
@@ -167,14 +172,17 @@ export async function sendaryDocs(
       viteConfig.ssr ??= {};
       if (viteConfig.ssr.noExternal !== true) {
         const current = viteConfig.ssr.noExternal;
+        const additions = ['@sendary/docs', '@sendary/i18n'];
         if (Array.isArray(current)) {
-          if (!current.includes('@sendary/docs')) {
-            viteConfig.ssr.noExternal = [...current, '@sendary/docs'];
+          const next = [...current];
+          for (const pkg of additions) {
+            if (!next.includes(pkg)) next.push(pkg);
           }
+          viteConfig.ssr.noExternal = next;
         } else if (current) {
-          viteConfig.ssr.noExternal = [current, '@sendary/docs'];
+          viteConfig.ssr.noExternal = [current, ...additions];
         } else {
-          viteConfig.ssr.noExternal = ['@sendary/docs'];
+          viteConfig.ssr.noExternal = additions;
         }
       }
 
@@ -213,6 +221,18 @@ export async function sendaryDocs(
       const watchDirs = new Set<string>();
       for (const section of resolvedConfig.sections) {
         watchDirs.add(join(rootDir, section.directory));
+      }
+      if (resolvedConfig.i18n) {
+        watchDirs.add(join(rootDir, 'locales'));
+        for (const loc of resolvedConfig.i18n.localeKeys) {
+          if (loc !== resolvedConfig.i18n.defaultLocale) {
+            watchDirs.add(join(rootDir, loc));
+          }
+          const locCfg = resolvedConfig.i18n.locales[loc];
+          for (const sec of locCfg?.sections ?? []) {
+            watchDirs.add(join(rootDir, sec.directory));
+          }
+        }
       }
       if (resolvedConfig.blog.enabled) {
         watchDirs.add(
@@ -279,6 +299,10 @@ export async function sendaryDocs(
     '@sendary/docs',
     '@sendary/docs/client',
     '@sendary/docs/server',
+    '@sendary/i18n',
+    '@sendary/i18n/client',
+    '@sendary/i18n/shared',
+    '$sendary-i18n-config',
     ...(resolvedConfig.sendary?.compileOptions?.external ?? []),
   ];
 
@@ -288,7 +312,8 @@ export async function sendaryDocs(
       if (build.initialOptions.platform !== 'node') return;
       build.onResolve(
         {
-          filter: /^(@sendary\/docs\/client|\$sendary-docs-config|\$sendary-docs-theme)$/,
+          filter:
+            /^(@sendary\/docs\/client|@sendary\/i18n\/client|\$sendary-docs-config|\$sendary-docs-theme|\$sendary-i18n-config)$/,
         },
         (args: any) => ({
           path: args.path,
@@ -298,6 +323,37 @@ export async function sendaryDocs(
       );
     },
   };
+
+  const i18nPlugins: Plugin[] = resolvedConfig.i18n
+    ? [
+        sendaryI18n({
+          defaultLocale: resolvedConfig.i18n.defaultLocale,
+          locales: resolvedConfig.i18n.localeKeys,
+          prefixDefaultLocale: resolvedConfig.i18n.prefixDefaultLocale,
+          labels: Object.fromEntries(
+            resolvedConfig.i18n.localeKeys.map((k) => [
+              k,
+              resolvedConfig.i18n!.locales[k].label,
+            ]),
+          ),
+          htmlLangs: Object.fromEntries(
+            resolvedConfig.i18n.localeKeys.map((k) => [
+              k,
+              resolvedConfig.i18n!.locales[k].lang,
+            ]),
+          ),
+          dirs: Object.fromEntries(
+            resolvedConfig.i18n.localeKeys.map((k) => [
+              k,
+              resolvedConfig.i18n!.locales[k].dir,
+            ]),
+          ),
+          site: resolvedConfig.url || undefined,
+          hreflang: Boolean(resolvedConfig.url),
+          exclude: ['/llms.txt', '/sitemap.xml', '/search-index.json'],
+        }),
+      ]
+    : [];
 
   const sendaryPlugins = sendary({
     ...resolvedConfig.sendary,
@@ -316,6 +372,7 @@ export async function sendaryDocs(
 
   return [
     docsVirtualPlugin,
+    ...i18nPlugins,
     ...sendaryPlugins,
     createSearchIndexPlugin(getConfig, getConfigDeps),
     createSitemapAndLlmsPlugin(getConfig),

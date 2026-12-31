@@ -9,6 +9,7 @@ import {
   PAGE_STATIC_DATA_FUNCTION,
   PAGE_STATIC_PARAMS_FUNCTION,
 } from '~/compiler/constants';
+import type { SendaryI18nConfig } from '~/config/types';
 import { debug } from '~/logger';
 import { nodeRequestToFetchRequest } from '~/ssr/adapters';
 import { matchUrlToRoute } from '~/utils/params';
@@ -39,7 +40,10 @@ function sendDataResult(res: ServerResponse, data: unknown): boolean {
  * Creates the Vite dev middleware that serves `/.sendary/__page_data` JSON
  * payloads for both SSG (`getStaticProps`) and SSR (`getServerSideProps`) routes.
  */
-export function createPageDataMiddleware(findPage: (url: string) => PageManifest | null) {
+export function createPageDataMiddleware(
+  findPage: (url: string) => PageManifest | null,
+  getI18n?: () => SendaryI18nConfig | undefined,
+) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url || '/', 'http://localhost');
     const page = url.searchParams.get('page') || '/';
@@ -76,6 +80,14 @@ export function createPageDataMiddleware(findPage: (url: string) => PageManifest
       });
 
       let data: any = {};
+      const i18n = getI18n?.();
+      const i18nCtx = i18n
+        ? {
+            locale: pageManifest.locale ?? i18n.defaultLocale,
+            defaultLocale: i18n.defaultLocale,
+            locales: Array.from(new Set([i18n.defaultLocale, ...i18n.locales])),
+          }
+        : undefined;
 
       if (serverModule[PAGE_SERVER_SIDE_DATA_FUNCTION]) {
         const protocol = (req.socket as any)?.encrypted ? 'https' : 'http';
@@ -95,6 +107,7 @@ export function createPageDataMiddleware(findPage: (url: string) => PageManifest
           headers: request.headers,
           isDataRequest: true,
           responseHeaders,
+          ...(i18nCtx ?? {}),
         });
 
         responseHeaders.forEach((value, key) => {
@@ -106,7 +119,7 @@ export function createPageDataMiddleware(findPage: (url: string) => PageManifest
       }
 
       if (serverModule[PAGE_STATIC_PARAMS_FUNCTION]) {
-        const availableParams = await serverModule[PAGE_STATIC_PARAMS_FUNCTION]();
+        const availableParams = await serverModule[PAGE_STATIC_PARAMS_FUNCTION](i18nCtx);
         const valid = availableParams.some((allowedParams) =>
           isDeepStrictEqual(encodeJSON(allowedParams), params),
         );
@@ -121,6 +134,7 @@ export function createPageDataMiddleware(findPage: (url: string) => PageManifest
           params: params ?? {},
           pathname: routeKey,
           mode: 'development',
+          ...(i18nCtx ?? {}),
         });
 
         if (sendDataResult(res, data)) return;

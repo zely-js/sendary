@@ -1,6 +1,17 @@
 export const SEARCH_INDEX_VERSION = 1;
 export const SEARCH_INDEX_PATH = '/search-index.json';
 
+export function getSearchIndexFilename(locale?: string, defaultLocale?: string): string {
+  if (!locale || (defaultLocale && locale === defaultLocale)) {
+    return 'search-index.json';
+  }
+  return `search-index.${locale}.json`;
+}
+
+export function getSearchIndexPath(locale?: string, defaultLocale?: string): string {
+  return `/${getSearchIndexFilename(locale, defaultLocale)}`;
+}
+
 export const FIELD_TITLE = 1;
 export const FIELD_HEADING = 2;
 export const FIELD_META = 4;
@@ -57,6 +68,7 @@ export function normalizeText(value: string): string {
   return value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
@@ -72,7 +84,10 @@ export function tokenize(
   const includeSubtokens = options?.includeSubtokens ?? true;
   const minLength = options?.minLength ?? 2;
 
-  const stripped = value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const stripped = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC');
 
   const rawMatches = stripped.match(RAW_TOKEN);
   if (!rawMatches) return [];
