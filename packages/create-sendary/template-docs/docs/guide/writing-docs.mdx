@@ -1,0 +1,28 @@
+`@sendary/docs` renders Markdown and MDX files organized under your configured `sections`.
+
+## Adding a New Page
+
+1. Create a `.mdx` or `.md` file under `docs/<category>/<slug>.mdx`.
+2. Register the page inside `docs.config.ts`:
+
+```ts [title="docs.config.ts"]
+{
+  name: 'Guide',
+  posts: [
+    { 'writing-docs': 'Writing Docs' },
+    { 'my-page': 'My New Page' },
+  ],
+}
+```
+
+## Headings & Table of Contents
+
+`##` headings automatically generate anchor links and appear in the right-hand table of contents. You do not need to add an `# H1` heading — the page title is rendered from your `docs.config.ts` entry.
+
+## Built-in Components
+
+Use `<Box>`, `<Badge>`, and `<Tabs>` / `<TabItem>` directly in MDX without importing them:
+
+<Box type="info" title="Note">
+  Full-text search, `sitemap.xml`, and `llms.txt` are generated automatically from your docs.
+</Box>

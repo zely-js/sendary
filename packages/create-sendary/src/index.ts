@@ -16,12 +16,13 @@ import animaux from 'animaux';
 
 import { version } from '../package.json';
 
-export type TemplateName = 'ssg' | 'ssr';
+export type TemplateName = 'ssg' | 'ssr' | 'docs';
 
 const defaultDirectory = 'sendary-app';
 const templateDirectories: Record<TemplateName, string> = {
   ssg: join(__dirname, '..', 'template'),
   ssr: join(__dirname, '..', 'template-ssr'),
+  docs: join(__dirname, '..', 'template-docs'),
 };
 
 interface CLIOptions {
@@ -29,12 +30,18 @@ interface CLIOptions {
   force?: boolean | string;
   template?: string | boolean;
   ssr?: boolean | string;
+  docs?: boolean | string;
 }
 
 export function resolveTemplate(
   template?: string | boolean,
   ssr?: boolean,
+  docs?: boolean,
 ): TemplateName {
+  if (ssr && docs) {
+    throw new Error('Conflicting options: --ssr cannot be combined with --docs.');
+  }
+
   if (ssr) {
     if (typeof template === 'string' && template.trim() && template !== 'ssr') {
       throw new Error(
@@ -44,16 +51,25 @@ export function resolveTemplate(
     return 'ssr';
   }
 
+  if (docs) {
+    if (typeof template === 'string' && template.trim() && template !== 'docs') {
+      throw new Error(
+        `Conflicting options: --docs cannot be combined with --template ${template}.`,
+      );
+    }
+    return 'docs';
+  }
+
   if (template === undefined || template === false || template === '') {
     return 'ssg';
   }
 
   if (template === true) {
-    throw new Error('Missing value for --template. Available templates: ssg, ssr');
+    throw new Error('Missing value for --template. Available templates: ssg, ssr, docs');
   }
 
   const normalized = template.trim().toLowerCase();
-  if (normalized === 'ssg' || normalized === 'ssr') {
+  if (normalized === 'ssg' || normalized === 'ssr' || normalized === 'docs') {
     return normalized;
   }
 
@@ -72,15 +88,17 @@ export function runCLI(argv = process.argv.slice(2)) {
   const app = createProgram({ name: 'create-sendary' })
     .version(version)
     .option('--force', 'Create the app even if the target directory is not empty')
-    .option('--template, -t', 'Template to use (ssg or ssr)')
-    .option('--ssr', 'Use the hybrid SSG + SSR template');
+    .option('--template, -t', 'Template to use (ssg, ssr, or docs)')
+    .option('--ssr', 'Use the hybrid SSG + SSR template')
+    .option('--docs', 'Use the @sendary/docs documentation template');
 
   app.action(({ options }) => {
-    const { __: positional = [], force, template, ssr } = options as CLIOptions;
+    const { __: positional = [], force, template, ssr, docs } = options as CLIOptions;
 
     let directory = positional[0];
     let overwrite = force === true;
     let useSsr = ssr === true;
+    let useDocs = docs === true;
 
     // `animaux` treats the token after boolean flags like `--force` or `--ssr` as their value.
     if (typeof force === 'string' && force !== 'true' && force !== 'false') {
@@ -93,8 +111,13 @@ export function runCLI(argv = process.argv.slice(2)) {
       useSsr = true;
     }
 
+    if (typeof docs === 'string' && docs !== 'true' && docs !== 'false') {
+      directory ??= docs;
+      useDocs = true;
+    }
+
     try {
-      const selectedTemplate = resolveTemplate(template, useSsr);
+      const selectedTemplate = resolveTemplate(template, useSsr, useDocs);
       createApp(directory ?? defaultDirectory, overwrite, selectedTemplate);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

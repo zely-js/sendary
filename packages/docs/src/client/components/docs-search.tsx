@@ -4,7 +4,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from '$sendary-router';
 import { Link } from 'sendary/Link';
+import config from '$sendary-docs-config';
 
+import { findSectionByPath } from '../../config/docs-helpers';
 import {
   getCachedSearchIndex,
   getSearchTerms,
@@ -259,9 +261,16 @@ export function DocsSearch() {
                     className={
                       entry.heading
                         ? 'ri-hashtag'
-                        : entry.section === 'changelog'
-                          ? 'ri-receipt-line'
-                          : 'ri-book-open-line'
+                        : (() => {
+                            const sectionIcon = findSectionByPath(
+                              config.sections,
+                              entry.section,
+                            )?.icon;
+                            if (sectionIcon) return `ri-${sectionIcon}`;
+                            return entry.section === 'changelog'
+                              ? 'ri-receipt-line'
+                              : 'ri-book-open-line';
+                          })()
                     }
                   ></i>
                 </div>

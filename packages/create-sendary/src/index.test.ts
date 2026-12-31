@@ -31,10 +31,15 @@ describe('create-sendary (QUAL-02)', () => {
     expect(resolveTemplate('ssg')).toBe('ssg');
     expect(resolveTemplate('ssr')).toBe('ssr');
     expect(resolveTemplate('SSR')).toBe('ssr');
+    expect(resolveTemplate('docs')).toBe('docs');
+    expect(resolveTemplate('DOCS')).toBe('docs');
     expect(resolveTemplate(undefined, true)).toBe('ssr');
+    expect(resolveTemplate(undefined, false, true)).toBe('docs');
     expect(() => resolveTemplate('unknown')).toThrow(/Unknown template/);
     expect(() => resolveTemplate(true)).toThrow(/Missing value/);
     expect(() => resolveTemplate('ssg', true)).toThrow(/Conflicting options/);
+    expect(() => resolveTemplate('ssr', false, true)).toThrow(/Conflicting options/);
+    expect(() => resolveTemplate(undefined, true, true)).toThrow(/Conflicting options/);
   });
 
   it('scaffolds starter template, renames gitignore, and updates package.json name', async () => {
@@ -85,6 +90,36 @@ describe('create-sendary (QUAL-02)', () => {
     expect(existsSync(join(tempDir, 'app-via-shorthand', 'pages', 'live.tsx'))).toBe(
       true,
     );
+
+    runCLI(['docs-via-flag', '--template', 'docs']);
+    expect(existsSync(join(tempDir, 'docs-via-flag', 'docs.config.ts'))).toBe(true);
+
+    runCLI(['--docs', 'docs-via-shorthand']);
+    expect(existsSync(join(tempDir, 'docs-via-shorthand', 'docs.config.ts'))).toBe(true);
+  });
+
+  it('scaffolds the @sendary/docs template with config, docs, and blog starter files', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    tempDir = await mkdtemp(join(tmpdir(), 'create-sendary-docs-'));
+    process.chdir(tempDir);
+
+    createApp('My Docs', false, 'docs');
+
+    const target = join(tempDir, 'My Docs');
+    expect(existsSync(join(target, '.gitignore'))).toBe(true);
+    expect(existsSync(join(target, 'gitignore'))).toBe(false);
+    expect(existsSync(join(target, 'docs.config.ts'))).toBe(true);
+    expect(existsSync(join(target, 'docs', 'overview', 'getting-started.mdx'))).toBe(
+      true,
+    );
+    expect(existsSync(join(target, 'docs', 'guide', 'writing-docs.mdx'))).toBe(true);
+    expect(existsSync(join(target, 'blog', 'welcome.mdx'))).toBe(true);
+
+    const pkg = JSON.parse(readFileSync(join(target, 'package.json'), 'utf-8'));
+    expect(pkg.name).toBe('my-docs');
+    expect(pkg.scripts.dev).toBe('sendary-docs dev');
+    expect(pkg.scripts.build).toBe('sendary-docs build');
+    expect(pkg.dependencies['@sendary/docs']).toBeDefined();
   });
 
   it('rejects non-empty target directory unless force is true', async () => {
