@@ -5,6 +5,15 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
+      package:
+        description: Package to publish
+        type: choice
+        default: sendary
+        options:
+          - sendary
+          - docs
+          - create-sendary
+          - all
       dry_run:
         description: Run npm publish with --dry-run
         type: boolean
@@ -39,39 +48,73 @@ jobs:
         run: yarn build
 
       - name: Typecheck
-        run: yarn tsc --noEmit -p packages/sendary/tsconfig.json
+        run: |
+          yarn tsc --noEmit -p packages/sendary/tsconfig.json
+          yarn tsc --noEmit -p packages/docs/tsconfig.json
 
       - name: Lint
-        run: yarn eslint packages/sendary/src packages/create-sendary/src
+        run: yarn eslint packages/sendary/src packages/create-sendary/src packages/docs/src
 
       - name: Run tests
         run: yarn test --run
 
-      - name: Verify version and determine dist-tag
-        id: meta
+      - name: Verify release tag (when triggered by release)
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           VERSION=$(node -p "require('./packages/sendary/package.json').version")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
           if [ -n "$RELEASE_TAG" ] && [ "$RELEASE_TAG" != "v$VERSION" ]; then
             echo "Error: Release tag ($RELEASE_TAG) does not match packages/sendary/package.json version (v$VERSION)." >&2
             exit 1
           fi
 
-          if [[ "$VERSION" =~ -([0-9A-Za-z]+) ]]; then
-            DIST_TAG="${BASH_REMATCH[1]}"
-          else
-            DIST_TAG="latest"
-          fi
-          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
-          echo "Publishing sendary@$VERSION with dist-tag '$DIST_TAG'"
-
-      - name: Publish sendary to npm
+      - name: Publish selected package(s) to npm
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET: ${{ inputs.package }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS=(publish ./packages/sendary --provenance --access public --tag "${{ steps.meta.outputs.dist_tag }}")
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            ARGS+=(--dry-run)
+          if [ "$EVENT_NAME" = "release" ]; then
+            SELECTED="sendary"
+          else
+            SELECTED="${TARGET:-sendary}"
           fi
-          npm "${ARGS[@]}"
+
+          publish_pkg() {
+            local dir="$1"
+            local name version dist_tag
+            name=$(node -p "require('./${dir}/package.json').name")
+            version=$(node -p "require('./${dir}/package.json').version")
+            if [[ "$version" =~ -([0-9A-Za-z]+) ]]; then
+              dist_tag="${BASH_REMATCH[1]}"
+            else
+              dist_tag="latest"
+            fi
+            echo "Publishing ${name}@${version} from ${dir} with dist-tag '${dist_tag}'"
+            local args=(publish "./${dir}" --provenance --access public --tag "${dist_tag}")
+            if [ "$DRY_RUN" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            npm "${args[@]}"
+          }
+
+          case "$SELECTED" in
+            sendary)
+              publish_pkg packages/sendary
+              ;;
+            docs)
+              publish_pkg packages/docs
+              ;;
+            create-sendary)
+              publish_pkg packages/create-sendary
+              ;;
+            all)
+              publish_pkg packages/sendary
+              publish_pkg packages/docs
+              publish_pkg packages/create-sendary
+              ;;
+            *)
+              echo "Unknown package selection: $SELECTED" >&2
+              exit 1
+              ;;
+          esac

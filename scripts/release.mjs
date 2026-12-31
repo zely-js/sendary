@@ -8,7 +8,8 @@ const WORKSPACE_VERSION_PKGS = [
   'packages/sendary/package.json',
   'packages/create-sendary/package.json',
 ];
-const TEMPLATE_DEPENDENCY_PKGS = [
+const SENDARY_DEPENDENCY_PKGS = [
+  'packages/docs/package.json',
   'packages/create-sendary/template/package.json',
   'packages/create-sendary/template-ssr/package.json',
 ];
@@ -265,6 +266,9 @@ async function main() {
     run(getBin('tsc'), ['--noEmit', '-p', 'packages/sendary/tsconfig.json'], {
       dryRun: options.dryRun,
     });
+    run(getBin('tsc'), ['--noEmit', '-p', 'packages/docs/tsconfig.json'], {
+      dryRun: options.dryRun,
+    });
     run(getBin('vitest'), ['run'], { dryRun: options.dryRun });
     // Restore generated scripts/compiled.js so it does not pollute the release commit
     run('git', ['checkout', '--', 'scripts/compiled.js'], { dryRun: options.dryRun });
@@ -283,7 +287,7 @@ async function main() {
       writeFileSync(absPath, updated, 'utf-8');
     }
   }
-  for (const relPath of TEMPLATE_DEPENDENCY_PKGS) {
+  for (const relPath of SENDARY_DEPENDENCY_PKGS) {
     const absPath = resolve(process.cwd(), relPath);
     const content = readFileSync(absPath, 'utf-8');
     const updated = content.replace(
@@ -300,7 +304,7 @@ async function main() {
   console.log('\n3/4 Committing, tagging, and pushing to origin...');
   run(
     'git',
-    ['add', ...WORKSPACE_VERSION_PKGS, ...TEMPLATE_DEPENDENCY_PKGS],
+    ['add', ...WORKSPACE_VERSION_PKGS, ...SENDARY_DEPENDENCY_PKGS],
     { dryRun: options.dryRun },
   );
   run('git', ['commit', '-m', `chore(release): ${tag}`], { dryRun: options.dryRun });

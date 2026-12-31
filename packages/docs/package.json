@@ -19,6 +19,9 @@
     "styles",
     "env.d.ts"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {
     "@mdx-js/mdx": "^3.0.0",
     "@vitejs/plugin-react": "^4.7.0",
