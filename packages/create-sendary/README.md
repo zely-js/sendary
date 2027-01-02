@@ -24,7 +24,7 @@ yarn create sendary my-app --template ssr
 yarn create sendary my-app --ssr
 ```
 
-## Documentation template (`@sendary/docs`)
+## Documentation template (@sendary/docs)
 
 Pass `--template docs` (or `--docs`) to scaffold a zero-config documentation site powered by `@sendary/docs`:
 

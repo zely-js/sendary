@@ -1,4 +1,4 @@
-# `@sendary/playground-server`
+# @sendary/playground-server
 
 Hybrid SSG + SSR playground wired to the local `sendary` workspace package.
 
